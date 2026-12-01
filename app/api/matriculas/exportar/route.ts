@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const denied = authorizeStaff(request);
   if (denied) return denied;
   let body;
-  try { body = await request.json() as { columns?: unknown; course?: unknown; ids?: unknown; format?: unknown }; } catch { return Response.json({ error: 'Solicitud inválida.' }, { status: 400 }); }
+  try { body = await request.json() as { columns?: unknown; course?: unknown; ids?: unknown; format?: unknown; studentType?: unknown }; } catch { return Response.json({ error: 'Solicitud inválida.' }, { status: 400 }); }
   const ids = body?.ids;
   const format = body?.format ?? 'csv';
   if (!['csv', 'docx'].includes(format as string)) {
@@ -27,6 +27,8 @@ export async function POST(request: Request) {
   const allowed = ['numero_ficha', ...fields, 'id', 'created_at'];
   const columns: unknown = format === 'docx' || body?.columns === undefined ? allowed : body.columns;
   const course = body?.course;
+  const studentType = body?.studentType ?? '';
+  if (typeof studentType !== 'string' || !['', 'si', 'no'].includes(studentType)) return Response.json({ error: 'Selecciona Todos, Nuevo o Antiguo.' }, { status: 400 });
   if (course != null && (typeof course !== 'string' || !enrollmentCourseVariants(course).length)) {
     return Response.json({ error: 'Selecciona un curso válido.' }, { status: 400 });
   }
@@ -39,6 +41,10 @@ export async function POST(request: Request) {
       parameters.push(enrollmentCourseVariants(course as string));
       filters.push(`"curso" = ANY($${parameters.length}::text[])`);
     }
+    if (studentType) {
+      parameters.push(studentType);
+      filters.push(`"estudianteNuevo" = $${parameters.length}`);
+    }
     if (Array.isArray(ids)) {
       parameters.push(ids);
       filters.push(`id = ANY($${parameters.length}::uuid[])`);
@@ -50,12 +56,12 @@ export async function POST(request: Request) {
     );
     if (rows.length > 10000) return Response.json({ error: 'Más de 10000 fichas. Solicita una exportación por lotes a administración.' }, { status: 413 });
     if (Array.isArray(ids) && rows.length !== ids.length) {
-      return Response.json({ error: 'Una ficha seleccionada ya no está disponible o no corresponde al curso. Actualiza el listado.' }, { status: 409 });
+      return Response.json({ error: 'Una ficha seleccionada ya no está disponible o no corresponde a los filtros. Actualiza el listado.' }, { status: 409 });
     }
     if (format === 'docx') {
       const records = rows.map(row => ({ ...row, id: String(row.id), curso: enrollmentLevel(row.curso) }));
       const file = await enrollmentWord(records);
-      await recordHistory('exportar_word', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null });
+      await recordHistory('exportar_word', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null, studentType });
       return new Response(new Uint8Array(file), { headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'Content-Disposition': 'attachment; filename="fichas-matricula-2027.docx"',
@@ -69,7 +75,7 @@ export async function POST(request: Request) {
     if (!exportedColumns.length) {
       return Response.json({ error: 'No hay matrículas para la selección.' }, { status: 404 });
     }
-    await recordHistory('exportar_csv', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null });
+    await recordHistory('exportar_csv', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null, studentType });
     return new Response(csv(exportedColumns, rows.map(row => ({ ...row, curso: enrollmentLevel(row.curso) })), { ...labels, numero_ficha: 'N° de ficha' }), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="matriculas-2027${courseSuffix}.csv"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   } catch { return Response.json({ error: 'No se pudo exportar. Verifica que exista una matrícula guardada.' }, { status: 503 }); }
 }

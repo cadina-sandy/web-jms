@@ -48,6 +48,30 @@ async function main(){
  assert.equal(String((await pg.query(`SELECT numero_ficha FROM ${table} WHERE id=$1`,[id2])).rows[0].numero_ficha),'1');
  assert.equal(String((await pg.query(`SELECT numero_ficha FROM ${table} WHERE id=$1`,[id])).rows[0].numero_ficha),'2');
  assert.equal((await pg.query(`SELECT count(*)::int AS n FROM ${ht} WHERE action='crear'`)).rows[0].n,1);
+ // The new/returning filter composes with course, search, pagination and export selection.
+ await pg.query(`UPDATE ${table} SET "estudianteNuevo"='si' WHERE id=$1`,[id2]);
+ const filtered=async(body,token='admin-ficticio')=>await (await consult(req(body,token))).json();
+ assert.deepEqual((await filtered({studentType:'si'})).records.map(row=>row.id),[id2]);
+ assert.deepEqual((await filtered({studentType:'no'})).records.map(row=>row.id),[id]);
+ assert.equal((await filtered({studentType:''})).records.length,2);
+ assert.equal((await filtered({studentType:'si',course:'2°'})).records.length,0);
+ assert.equal((await filtered({studentType:'si',course:'1°',search:'registro'})).records[0].id,id2);
+ assert.equal((await filtered({studentType:'si',offset:1})).records.length,0);
+ assert.equal((await filtered({studentType:'si'},'lector-ficticio')).records[0].id,id2);
+ assert.equal((await consult(req({studentType:'antiguo'}))).status,400);
+ assert.equal((await consult(req({ids:[id],studentType:'si'}))).status,409,'printing refuses a selection outside the filter');
+ assert.equal((await consult(req({ids:[id],studentType:'no',course:'1°'}))).status,200);
+ assert.equal((await exp(req({studentType:'si',format:'csv'}))).status,200);
+ const onlyNewCsv=await (await exp(req({studentType:'si',columns:['id','nombres']}))).text();assert.ok(onlyNewCsv.includes(id2));assert.ok(!onlyNewCsv.includes(id));
+ assert.equal((await exp(req({studentType:'no',ids:[id2]}))).status,409);
+ assert.equal((await exp(req({studentType:'si',ids:[id2],format:'docx'}))).status,200);
+ assert.equal((await exp(req({studentType:'si',ids:[id],format:'docx'}))).status,409);
+ assert.equal((await exp(req({studentType:'invalido'}))).status,400);
+ // Missing answers stay unclassified and only appear in Todos.
+ await pg.query(`UPDATE ${table} SET "estudianteNuevo"='' WHERE id=$1`,[id2]);
+ assert.equal((await filtered({studentType:'si'})).records.length,0);
+ assert.deepEqual((await filtered({studentType:'no'})).records.map(row=>row.id),[id]);
+ assert.equal((await filtered({})).records.length,2);
  // Existing registration metadata is preserved; reauthentication and a declared editor are mandatory.
  assert.equal((await edit.POST(req({id},'lector-ficticio'))).status,403);
  assert.equal((await edit.PATCH(req({id},'lector-ficticio'))).status,403);

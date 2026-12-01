@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const role = staffRole(request);
   const headers = { ...privateHeaders, 'X-Matricula-Role': role! };
-  let body: { id?: unknown; ids?: unknown; course?: unknown; search?: unknown; offset?: unknown };
+  let body: { id?: unknown; ids?: unknown; course?: unknown; search?: unknown; offset?: unknown; studentType?: unknown };
   try {
     body = await request.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Solicitud inválida.' }, { status: 400, headers });
   }
 
-  const { id, ids, course, search = '', offset = 0 } = body;
+  const { id, ids, course, search = '', offset = 0, studentType = '' } = body;
+  if (typeof studentType !== 'string' || !['', 'si', 'no'].includes(studentType)) return Response.json({ error: 'Selecciona Todos, Nuevo o Antiguo.' }, { status: 400, headers });
   if (ids !== undefined && role !== 'admin' && role !== 'super') {
     return Response.json({ error: 'Este acceso solo permite ver fichas individualmente.' }, { status: 403, headers });
   }
@@ -54,10 +55,10 @@ export async function POST(request: Request) {
     }
     if (Array.isArray(ids)) {
       const records = await sql.query(
-        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')} FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY array_position($1::uuid[], id)`,
-        [ids],
+        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')} FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND ($2::text = '' OR "estudianteNuevo" = $2) AND ($3::text[] IS NULL OR curso = ANY($3::text[])) ORDER BY array_position($1::uuid[], id)`,
+        [ids, studentType, typeof course === 'string' ? enrollmentCourseVariants(course) : null],
       );
-      if (records.length !== ids.length) return Response.json({ error: 'Una ficha seleccionada ya no está disponible. Actualiza el listado.' }, { status: 409, headers });
+      if (records.length !== ids.length) return Response.json({ error: 'Una ficha seleccionada ya no está disponible o no corresponde a los filtros. Actualiza el listado.' }, { status: 409, headers });
       await recordHistory('preparar_impresion', role!, records.map(row => String(row.id)), { count: records.length });
       return Response.json({ records: records.map(row => ({ ...row, curso: enrollmentLevel(row.curso) })) }, { headers });
     }
@@ -65,11 +66,12 @@ export async function POST(request: Request) {
     const rows = await sql.query(
       `SELECT ${summaryColumns.map(quote).join(', ')} FROM ${table}
        WHERE deleted_at IS NULL AND ($1::text[] IS NULL OR curso = ANY($1::text[]))
+         AND ($5::text = '' OR "estudianteNuevo" = $5)
          AND strpos(translate(lower(${name}), 'áéíóúüñ', 'aeiouun'), translate(lower($2), 'áéíóúüñ', 'aeiouun')) > 0
        ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
-      [typeof course === 'string' ? enrollmentCourseVariants(course) : null, search.trim().replace(/\s+/g, ' '), pageSize + 1, offset],
+      [typeof course === 'string' ? enrollmentCourseVariants(course) : null, search.trim().replace(/\s+/g, ' '), pageSize + 1, offset, studentType],
     );
-    await recordHistory('listar', role!, rows.slice(0, pageSize).map(row => String(row.id)), { count: Math.min(rows.length, pageSize), course: course ?? null });
+    await recordHistory('listar', role!, rows.slice(0, pageSize).map(row => String(row.id)), { count: Math.min(rows.length, pageSize), course: course ?? null, studentType });
     return Response.json({ records: rows.slice(0, pageSize).map(row => ({ ...row, curso: enrollmentLevel(row.curso) })), hasMore: rows.length > pageSize }, { headers });
   } catch (error) {
     if (typeof error === 'object' && error && 'code' in error && error.code === '42P01') {

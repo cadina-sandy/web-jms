@@ -10,6 +10,7 @@ const creatorFont = Caveat({ subsets: ['latin'], weight: '400', display: 'swap' 
 
 export default function ExportMatriculas() {
   const [course, setCourse] = useState('');
+  const [studentType, setStudentType] = useState('');
   const [token, setToken] = useState('');
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
@@ -80,7 +81,7 @@ export default function ExportMatriculas() {
     setBusy('list');
     clearResults(false);
     try {
-      const response = await request('consultar', { course: course || null, search, offset });
+      const response = await request('consultar', { course: course || null, studentType, search, offset });
       const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
       setRole(response.headers.get('X-Matricula-Role') === 'super' ? 'super' : response.headers.get('X-Matricula-Role') === 'admin' ? 'admin' : 'viewer');
       setListing({ ...result, offset });
@@ -137,7 +138,7 @@ export default function ExportMatriculas() {
       setMessage(`Ficha de ${name} enviada a la papelera.`);
       const offset = listing.records.length === 1 && listing.offset > 0 ? listing.offset - pageSize : listing.offset;
       try {
-        const response = await request('consultar', { course: course || null, search, offset });
+        const response = await request('consultar', { course: course || null, studentType, search, offset });
         const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
         setListing({ ...result, offset });
       } catch {
@@ -164,7 +165,7 @@ export default function ExportMatriculas() {
       let offset = 0;
       let hasMore = true;
       while (hasMore) {
-        const response = await request('consultar', { course: course || null, search, offset });
+        const response = await request('consultar', { course: course || null, studentType, search, offset });
         const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
         result.records.forEach(row => ids.add(row.id));
         hasMore = result.hasMore;
@@ -192,7 +193,7 @@ export default function ExportMatriculas() {
     try {
       const records: EnrollmentRecord[] = [];
       for (let offset = 0; offset < selectedIds.length; offset += pageSize) {
-        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize) });
+        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize), course: course || null, studentType });
         const result = await response.json() as { records: EnrollmentRecord[] };
         records.push(...result.records);
       }
@@ -210,7 +211,7 @@ export default function ExportMatriculas() {
     setBusy(format === 'docx' ? 'word' : 'csv');
     setMessage('');
     try {
-      const response = await request('exportar', { ids: selectedIds, course: course || null, format });
+      const response = await request('exportar', { ids: selectedIds, course: course || null, studentType, format });
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
@@ -245,6 +246,14 @@ export default function ExportMatriculas() {
             <select value={course} disabled={!!busy} onChange={event => { setCourse(event.target.value); clearResults(); }}>
               <option value="">Todos los cursos</option>
               {enrollmentCourses.map(option => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+          <label>
+            Estudiante
+            <select value={studentType} disabled={!!busy} onChange={event => { setStudentType(event.target.value); clearResults(); }}>
+              <option value="">Todos</option>
+              <option value="si">Nuevo</option>
+              <option value="no">Antiguo</option>
             </select>
           </label>
           <label>
