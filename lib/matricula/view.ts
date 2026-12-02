@@ -20,7 +20,7 @@ const sectionStarts = [
 const displayValues: Record<string, string> = {
   si: 'Sí', no: 'No', 'no-aplica': 'No aplica',
   'prefiero-no-responder': 'Prefiero no responder',
-  'no-binario': 'No binario', ipa: 'IPA', ipe: 'IPE', rut: 'RUT',
+  'no-binario': 'No binario', ipa: 'IPA', ipe: 'IPE', pasaporte: 'Pasaporte', rut: 'RUT',
   'santa-julia': 'Santa Julia', 'felix-de-amesti': 'Dr. Félix de Amesti',
   'padre-alberto-hurtado': 'Padre Alberto Hurtado', 'centro-privado': 'Centro Privado',
   'apoderado': 'Apoderado principal', 'apoderado-suplente': 'Apoderado suplente',

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { authorizeStaff, staffRole } from '@/lib/matricula/access';
-import { getSql, quote, readEnrollmentColumn } from '@/lib/matricula/db';
+import { ensurePassportColumns, getSql, quote, readEnrollmentColumn } from '@/lib/matricula/db';
 import { fields } from '@/lib/matricula/fields';
 import { databaseSchema, tableName } from '@/lib/matricula/target';
 import { ensureHistoryStorage, historyTable, recordHistory } from '@/lib/matricula/history';
@@ -22,7 +22,7 @@ export async function POST(request:Request) {
   const denied=authorizeStaff(request,'admin');if(denied)return denied;
   let body:Record<string,unknown>;try{body=await readBody(request);}catch{return Response.json({error:'Solicitud inválida.'},{status:400,headers});}
   if(typeof body.id!=='string'||!uuid.test(body.id))return Response.json({error:'Ficha inválida.'},{status:400,headers});
-  try{await ensureHistoryStorage();const result=await current(body.id);if(!result)return Response.json({error:'La ficha no está disponible para edición.'},{status:404,headers});await recordHistory('abrir_edicion',staffRole(request)!,[body.id]);return Response.json(result,{headers});}
+  try{await ensureHistoryStorage();await ensurePassportColumns();const result=await current(body.id);if(!result)return Response.json({error:'La ficha no está disponible para edición.'},{status:404,headers});await recordHistory('abrir_edicion',staffRole(request)!,[body.id]);return Response.json(result,{headers});}
   catch{return Response.json({error:'No se pudo abrir la edición. Intenta nuevamente.'},{status:503,headers});}
 }
 export async function PATCH(request:Request) {

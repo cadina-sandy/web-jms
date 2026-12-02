@@ -183,7 +183,9 @@ function IdentificationFields({ guardian = false, prefix = guardian ? 'apoderado
   const field = (suffix: string) => prefix ? `${prefix}${suffix}` : suffix[0].toLowerCase() + suffix.slice(1);
   const alternateId = guardian ? 'ipa' : 'ipe';
   const alternateLabel = guardian ? 'IPA' : 'IPE';
-  const [identification, setIdentification] = useState<'rut' | 'ipe' | 'ipa' | null>(null);
+  const [identification, setIdentification] = useState<'rut' | 'ipe' | 'ipa' | 'pasaporte' | null>(null);
+
+  const selectionHint = guardian ? 'Debe seleccionar RUT, IPA o Pasaporte' : `Debe seleccionar Rut o ${alternateLabel}`;
 
   return (
     <>
@@ -191,11 +193,12 @@ function IdentificationFields({ guardian = false, prefix = guardian ? 'apoderado
         <legend>Tipo de identificación</legend>
         <label><input type="radio" name={field("TipoIdentificacion")} value="rut" checked={identification === 'rut'} onChange={() => setIdentification('rut')} /> RUT (Nacional)</label>
         <label><input type="radio" name={field("TipoIdentificacion")} value={alternateId} checked={identification === alternateId} onChange={() => setIdentification(alternateId)} /> {alternateLabel} (Extranjero)</label>
+        {guardian && <label><input type="radio" name={field("TipoIdentificacion")} value="pasaporte" checked={identification === 'pasaporte'} onChange={() => setIdentification('pasaporte')} /> Pasaporte</label>}
       </fieldset>
       <div className="student-identification-fields">
         <div className="identification-number-fields">
           <DocumentNumberFields
-            selectionHint={`Debe seleccionar Rut o ${alternateLabel}`}
+            selectionHint={selectionHint}
             label="RUT"
             numberName={field("RutNumero")}
             digitName={field("RutDigito")}
@@ -204,7 +207,7 @@ function IdentificationFields({ guardian = false, prefix = guardian ? 'apoderado
             visible={identification === null || identification === 'rut'}
           />
           <DocumentNumberFields
-            selectionHint={`Debe seleccionar Rut o ${alternateLabel}`}
+            selectionHint={selectionHint}
             label={alternateLabel}
             numberName={field(guardian ? "Ipa" : "Ipe")}
             digitName={field(guardian ? "IpaDigito" : "IpeDigito")}
@@ -212,6 +215,12 @@ function IdentificationFields({ guardian = false, prefix = guardian ? 'apoderado
             enabled={identification === alternateId}
             visible={identification === alternateId}
           />
+          {guardian && identification === 'pasaporte' && (
+            <label>
+              Número de pasaporte
+              <input type="text" name={field("Pasaporte")} spellCheck={false} />
+            </label>
+          )}
         </div>
         {children}
       </div>

@@ -5,7 +5,7 @@ export function enrollmentSentenceCase(value: string): string {
 
 /** Changes the stored value while preserving the caret when editing mid-text. */
 export function capitalizeEnrollmentInput(input: HTMLInputElement | HTMLTextAreaElement, composing = false): void {
-  if (composing || input.disabled || input.readOnly || input.hasAttribute('data-email-part')) return;
+  if (composing || input.disabled || input.readOnly || input.hasAttribute('data-email-part') || input.name?.endsWith('Pasaporte')) return;
   if (input.tagName === 'INPUT' && (input as HTMLInputElement).type !== 'text') return;
   const original = input.value;
   const formatted = enrollmentSentenceCase(original);

@@ -14,13 +14,26 @@ export function getSql() {
 // Identifiers come exclusively from the committed allowlist, never from requests.
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 // Older tables get the column on the next save. Reads also work before that first save.
-export const readEnrollmentColumn = (name: string) => name === 'comprobacionDireccion'
-  ? `COALESCE(to_jsonb(enrollment)->>'comprobacionDireccion', '') AS "comprobacionDireccion"`
+export const readEnrollmentColumn = (name: string) => name === 'comprobacionDireccion' || name.endsWith('Pasaporte')
+  ? `COALESCE(to_jsonb(enrollment)->>'${name}', '') AS ${quote(name)}`
   : quote(name);
 export const schema = (target: string) => `CREATE TABLE IF NOT EXISTS ${tableName(target)} (
   id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
   ${fields.map(field => `${quote(field)} text NOT NULL DEFAULT ''`).join(',\n')}
 )`;
+export async function ensurePassportColumns() {
+  const sql = getSql();
+  const table = tableName(databaseSchema());
+  const columns = fields.filter(field => field.endsWith('Pasaporte'));
+  const missing = await sql.query(
+    'SELECT name FROM unnest($2::text[]) AS names(name) WHERE NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = $1::regclass AND attname = name AND NOT attisdropped)',
+    [table, columns],
+  ) as { name: string }[];
+  if (missing.length) {
+    await sql.query(`ALTER TABLE ${table} ${missing.map(({ name }) => `ADD COLUMN IF NOT EXISTS ${quote(name)} text NOT NULL DEFAULT ''`).join(', ')}`);
+  }
+}
+
 export async function save(answers: Answers, id: string) {
   const sql = getSql();
   const target = databaseSchema();

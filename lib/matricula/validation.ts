@@ -36,14 +36,21 @@ export function validate(input: unknown): { answers: Answers; errors: Record<str
     errors.pertenecePuebloOriginario = 'Selecciona Sí o No.';
   }
   if (!householdOptions.some((_, i) => answers[`vive${i}` as keyof Answers] === 'si')) errors.conQuienVive = 'Selecciona al menos una opción.';
-  for (const [type, rut, digit, alternate, alternateDigit, allowed] of [
-    ['tipoIdentificacion', 'rutNumero', 'rutDigito', 'ipe', 'ipeDigito', 'ipe'],
-    ['apoderadoTipoIdentificacion', 'apoderadoRutNumero', 'apoderadoRutDigito', 'apoderadoIpa', 'apoderadoIpaDigito', 'ipa'],
-  ]) {
-    const choice = answers[type as keyof Answers];
-    if (choice && !['rut', allowed].includes(choice)) errors[type] = 'Selecciona una identificación válida.';
-    if (choice) [choice === 'rut' ? rut : alternate, choice === 'rut' ? digit : alternateDigit].forEach(requireField);
+  const studentId = answers.tipoIdentificacion;
+  if (studentId === 'rut') ['rutNumero', 'rutDigito'].forEach(requireField);
+  else if (studentId === 'ipe') ['ipe', 'ipeDigito'].forEach(requireField);
+  else if (studentId) errors.tipoIdentificacion = 'Selecciona una identificación válida.';
+
+  function requireAdultIdentification(prefix: string) {
+    const typeField = `${prefix}TipoIdentificacion` as keyof Answers;
+    const type = answers[typeField];
+    if (type !== 'pasaporte') answers[`${prefix}Pasaporte` as keyof Answers] = '';
+    if (type === 'rut') ['RutNumero', 'RutDigito'].forEach(suffix => requireField(`${prefix}${suffix}`));
+    else if (type === 'ipa') ['Ipa', 'IpaDigito'].forEach(suffix => requireField(`${prefix}${suffix}`));
+    else if (type === 'pasaporte') requireField(`${prefix}Pasaporte`);
+    else errors[typeField] = 'Selecciona RUT, IPA o Pasaporte.';
   }
+  requireAdultIdentification('apoderado');
   for (const [user, domain, other] of [
     ['correoUsuario', 'correoDominio', 'correoDominioOtro'],
     ['apoderadoCorreoUsuario', 'apoderadoCorreoDominio', 'apoderadoCorreoDominioOtro'],
@@ -90,9 +97,7 @@ export function validate(input: unknown): { answers: Answers; errors: Record<str
   if (!['si', 'no-aplica'].includes(answers.apoderadoSuplenteAplica || '')) errors.apoderadoSuplenteAplica = 'Indica si tiene suplente.';
   if (answers.apoderadoSuplenteAplica === 'si') {
     ['apoderadoSuplenteNombreCompleto', 'apoderadoSuplenteParentesco', 'apoderadoSuplenteCelular', 'apoderadoSuplenteTipoIdentificacion'].forEach(requireField);
-    const type = answers.apoderadoSuplenteTipoIdentificacion;
-    if (!['rut', 'ipa'].includes(type || '')) errors.apoderadoSuplenteTipoIdentificacion = 'Selecciona RUT o IPA.';
-    (type === 'rut' ? ['apoderadoSuplenteRutNumero', 'apoderadoSuplenteRutDigito'] : ['apoderadoSuplenteIpa', 'apoderadoSuplenteIpaDigito']).forEach(requireField);
+    requireAdultIdentification('apoderadoSuplente');
   } else {
     for (const key of fields) if (key.startsWith('apoderadoSuplente') && key !== 'apoderadoSuplenteAplica') answers[key] = '';
   }
@@ -106,7 +111,7 @@ export function validate(input: unknown): { answers: Answers; errors: Record<str
     const get = (suffix: string) => answers[`${prefix}${suffix}` as keyof Answers];
     const set = (suffix: string, value: string) => { answers[`${prefix}${suffix}` as keyof Answers] = value; };
     if (i > count) {
-      for (const suffix of ['Origen','Nombre','Telefono','TipoIdentificacion','RutNumero','RutDigito','Ipa','IpaDigito']) set(suffix, '');
+      for (const suffix of ['Origen','Nombre','Telefono','TipoIdentificacion','RutNumero','RutDigito','Ipa','IpaDigito','Pasaporte']) set(suffix, '');
       continue;
     }
     requireField(`${prefix}Origen`);
@@ -116,11 +121,10 @@ export function validate(input: unknown): { answers: Answers; errors: Record<str
       if (source === 'apoderado-suplente' && answers.apoderadoSuplenteAplica !== 'si') errors[`${prefix}Origen`] = 'No hay apoderado suplente en esta ficha.';
       set('Nombre', guardian === 'apoderado' ? [answers.apoderadoNombres, answers.apoderadoApellidos].filter(Boolean).join(' ') : answers.apoderadoSuplenteNombreCompleto || '');
       set('Telefono', answers[`${guardian}Celular` as keyof Answers] || '');
-      for (const suffix of ['TipoIdentificacion','RutNumero','RutDigito','Ipa','IpaDigito']) set(suffix, answers[`${guardian}${suffix}` as keyof Answers] || '');
+      for (const suffix of ['TipoIdentificacion','RutNumero','RutDigito','Ipa','IpaDigito','Pasaporte']) set(suffix, answers[`${guardian}${suffix}` as keyof Answers] || '');
     } else if (source === 'otro') {
       ['Nombre', 'Telefono', 'TipoIdentificacion'].forEach(suffix => requireField(`${prefix}${suffix}`));
-      if (!['rut','ipa'].includes(get('TipoIdentificacion') || '')) errors[`${prefix}TipoIdentificacion`] = 'Selecciona RUT o IPA.';
-      (get('TipoIdentificacion') === 'rut' ? ['RutNumero','RutDigito'] : ['Ipa','IpaDigito']).forEach(suffix => requireField(`${prefix}${suffix}`));
+      requireAdultIdentification(prefix);
       if (get('Telefono') && !/^\d{9}$/.test(get('Telefono')!)) errors[`${prefix}Telefono`] = 'Ingresa 9 dígitos.';
     } else errors[`${prefix}Origen`] = 'Selecciona una persona o «Otro».';
   }

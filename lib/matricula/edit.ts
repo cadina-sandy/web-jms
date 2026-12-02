@@ -16,7 +16,8 @@ const range = (n: number) => Array.from({length:n},(_,i)=>[String(i+1),String(i+
 export function editOptions(field: string): string[][] | undefined {
   if (field==='curso') return enrollmentCourses.map(value=>[value,value]);
   if (/^(vive\d|pertenecePuebloOriginario|apoderadoRegistroSocialHogares|saludTieneDiagnostico|saludImpedimentoEducacionFisica|estudianteNuevo|cursoRepetido|autorizacionImagenDecision)$/.test(field)) return yesNo;
-  if (/TipoIdentificacion$|^tipoIdentificacion$/.test(field)) return [['rut','RUT'],[field==='tipoIdentificacion'?'ipe':'ipa',field==='tipoIdentificacion'?'IPE':'IPA']];
+  if (field==='tipoIdentificacion') return [['rut','RUT'],['ipe','IPE']];
+  if (field.endsWith('TipoIdentificacion')) return [['rut','RUT'],['ipa','IPA'],['pasaporte','Pasaporte']];
   if (field==='genero') return [['femenino','Femenino'],['masculino','Masculino'],['no-binario','No binario'],['prefiero-no-responder','Prefiero no responder']];
   if (field==='apoderadoSuplenteAplica') return [['si','Sí'],['no-aplica','No aplica: sin suplente']];
   if (field==='numeroPersonasHogar'||field==='retiroCantidad') return range(10);
@@ -45,6 +46,7 @@ export function showEditField(field: Field, record: Answers) {
     if (pickup[2]!=='Origen' && record[`retiro${pickup[1]}Origen` as Field]!=='otro') return false;
   }
   if (field==='emergenciaContactoOtro') return record.emergenciaContacto==='otro';
+  if (field.endsWith('Pasaporte')) return record[field.replace(/Pasaporte$/, 'TipoIdentificacion') as Field]==='pasaporte';
   const id=/^(apoderadoSuplente|apoderado|retiro\d+)?(RutNumero|RutDigito|Ipa|IpaDigito)$/.exec(field);
   if (id) { const choice=record[`${id[1]||''}TipoIdentificacion` as Field]; return !choice || (id[2].startsWith('Rut') ? choice==='rut' : choice==='ipa'); }
   if (field==='rutNumero'||field==='rutDigito') return !record.tipoIdentificacion||record.tipoIdentificacion==='rut';
@@ -76,13 +78,18 @@ export function prepareEnrollmentEdit(original: Answers, patch: unknown): { valu
   const merged={...original,...values}; const baseline=validate(original);const checked=validate(merged);
   for (const key of Object.keys(values) as Field[]) values[key]=checked.answers[key]??values[key];
   // Derived/conditional fields change only when one of their controlling fields changes.
+  for (const field of Object.keys(values)) {
+    if (!field.endsWith('TipoIdentificacion')) continue;
+    const passport = field.replace(/TipoIdentificacion$/, 'Pasaporte') as Field;
+    if (merged[field as Field] !== 'pasaporte') values[passport] = '';
+  }
   for (const [detail,[control]] of Object.entries(details)) if (control in values) values[detail as Field]=checked.answers[detail as Field]||'';
   if ('apoderadoSuplenteAplica' in values && merged.apoderadoSuplenteAplica!=='si') for (const key of fields) if(key.startsWith('apoderadoSuplente')&&key!=='apoderadoSuplenteAplica')values[key]='';
   for (let i=1;i<=10;i++) {
     const prefix=`retiro${i}`;const source=merged[`${prefix}Origen` as Field];
     const guardian=source==='apoderado'?'apoderado':source==='apoderado-suplente'?'apoderadoSuplente':null;
     if ('retiroCantidad' in values || `${prefix}Origen` in values || (guardian && Object.keys(values).some(k=>k.startsWith(guardian)))) {
-      for (const key of fields) if (key.startsWith(prefix)&&key!==`${prefix}Origen`)values[key]=checked.answers[key]||'';
+      for (const key of fields) if (key.startsWith(prefix)&&/[A-Z]/.test(key.charAt(prefix.length))&&key!==`${prefix}Origen`)values[key]=checked.answers[key]||'';
       if (i>+(merged.retiroCantidad||1)) values[`${prefix}Origen` as Field]='';
     }
   }
