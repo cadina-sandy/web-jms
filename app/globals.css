@@ -1148,3 +1148,7 @@
 .super-edit-changes dt { font-weight:600; margin-top:10px; }
 .super-edit-changes dd { margin:4px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:680px) { .enrollment-editor-grid { grid-template-columns:1fr; } .enrollment-editor :is(details,.enrollment-editor-confirm) { padding:14px; } .enrollment-row-actions { flex-wrap:wrap; } }
+
+/* Persistent list marker for fichas sent to the browser print dialog. */
+.enrollment-admin-list li.enrollment-row-printed { background:#f0e7ff; border-color:#d4b9ee; }
+.enrollment-admin-list .enrollment-print-label { display:block; margin-top:4px; color:#5b347f; font-size:.875rem; font-weight:600; }

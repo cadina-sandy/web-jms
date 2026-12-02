@@ -16,6 +16,7 @@ async function main(){
  const deps={'@/lib/matricula/edit':editModel,'@/lib/matricula/history-details':editDetails,'@/lib/matricula/click-stats':clicks,'@/lib/matricula/click-events':load('lib/matricula/click-events.ts'),'@/lib/matricula/access':access,'@/lib/matricula/db':db,'@/lib/matricula/fields':fields,'@/lib/matricula/target':target,'@/lib/matricula/view':view,'@/lib/matricula/history':history,'@/lib/matricula/history-actions':actions,'@/lib/matricula/labels':labels,'@/lib/matricula/csv':load('lib/matricula/csv.ts'),'@/lib/matricula/selection':load('lib/matricula/selection.ts'),'@/lib/matricula/word':{enrollmentWord:async()=>Buffer.from('word-ficticio')}};
  const consult=load('app/api/matriculas/consultar/route.ts',deps).POST,exp=load('app/api/matriculas/exportar/route.ts',deps).POST,del=load('app/api/matriculas/eliminar/route.ts',deps).DELETE,admin=load('app/api/matriculas/historial/route.ts',deps);
  const req=(body,token='admin-ficticio')=>new Request('https://colegio.invalid/api/',{method:'POST',headers:{origin:'https://colegio.invalid',authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+ const markPrint=load('app/api/matriculas/imprimir/route.ts',deps).POST;
  const edit=load('app/api/matriculas/editar/route.ts',deps);
  const clickPost=load('app/api/matriculas/eventos/route.ts',deps).POST;
  const id='11111111-1111-4111-8111-111111111111',id2='22222222-2222-4222-8222-222222222222';
@@ -48,6 +49,27 @@ async function main(){
  assert.equal(String((await pg.query(`SELECT numero_ficha FROM ${table} WHERE id=$1`,[id2])).rows[0].numero_ficha),'1');
  assert.equal(String((await pg.query(`SELECT numero_ficha FROM ${table} WHERE id=$1`,[id])).rows[0].numero_ficha),'2');
  assert.equal((await pg.query(`SELECT count(*)::int AS n FROM ${ht} WHERE action='crear'`)).rows[0].n,1);
+ // Print preparation alone must not color a ficha. Persist the marker only for the print action.
+ const printList=async()=>await (await consult(req({}))).json();
+ assert.ok((await printList()).records.every(row=>row.print_requested===false));
+ assert.equal((await consult(req({ids:[id]}))).status,200);
+ assert.ok((await printList()).records.every(row=>row.print_requested===false));
+ assert.equal((await markPrint(req({ids:[id]},'lector-ficticio'))).status,403);
+ assert.equal((await markPrint(req({ids:[]}))).status,400);
+ assert.equal((await markPrint(req({ids:[id,id]}))).status,400);
+ const beforePrint=(await pg.query(`SELECT to_jsonb(enrollment) AS value FROM ${table} AS enrollment WHERE id=$1`,[id])).rows[0].value;
+ assert.equal((await markPrint(req({ids:[id]}))).status,200);
+ assert.equal((await printList()).records.find(row=>row.id===id).print_requested,true);
+ assert.equal((await printList()).records.find(row=>row.id===id2).print_requested,false);
+ assert.deepEqual((await pg.query(`SELECT to_jsonb(enrollment) AS value FROM ${table} AS enrollment WHERE id=$1`,[id])).rows[0].value,beforePrint,'print marker does not alter enrollment data');
+ const printAudit=(await pg.query(`SELECT actor,details FROM ${ht} WHERE action='enviar_impresion'`)).rows[0];
+ assert.equal(printAudit.actor,'admin');assert.equal(printAudit.details.count,1);assert.deepEqual(printAudit.details.numbers,['2']);
+ assert.equal((await markPrint(req({ids:[id2,'99999999-9999-4999-8999-999999999999']}))).status,409);
+ assert.equal((await printList()).records.find(row=>row.id===id2).print_requested,false,'a partial/unavailable batch is not marked');
+ await pg.exec(`ALTER TABLE ${ht} ADD CONSTRAINT test_fail_print CHECK (action <> 'enviar_impresion') NOT VALID`);
+ assert.equal((await markPrint(req({ids:[id2]}))).status,503);
+ assert.equal((await printList()).records.find(row=>row.id===id2).print_requested,false);
+ await pg.exec(`ALTER TABLE ${ht} DROP CONSTRAINT test_fail_print`);
  // The new/returning filter composes with course, search, pagination and export selection.
  await pg.query(`UPDATE ${table} SET "estudianteNuevo"='si' WHERE id=$1`,[id2]);
  const filtered=async(body,token='admin-ficticio')=>await (await consult(req(body,token))).json();
@@ -111,6 +133,7 @@ async function main(){
  assert.equal((await del(req({id},'lector-ficticio'))).status,403);
  assert.equal((await del(req({id}))).status,200);
  assert.equal((await edit.POST(req({id}))).status,404);assert.equal((await edit.PATCH(req({...editBody,version:envelope.version}))).status,404);
+ assert.equal((await markPrint(req({ids:[id]}))).status,409);
  const soft=(await pg.query(`SELECT nombres,deleted_at FROM ${table} WHERE id=$1`,[id])).rows[0];assert.ok(soft.deleted_at);assert.equal(soft.nombres,fixture.nombres);
  assert.equal((await consult(req({id}))).status,404);
  const list=await (await consult(req({}))).json();assert.equal(list.records.length,1);assert.equal(list.records[0].id,id2);

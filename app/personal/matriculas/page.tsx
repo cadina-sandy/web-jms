@@ -35,6 +35,17 @@ export default function ExportMatriculas() {
       setPrintRecords([]);
       setBusy(null);
     };
+    let marked = false;
+    const markSentToPrint = () => {
+      if (marked) return;
+      marked = true;
+      const ids = printRecords.map(row => row.id);
+      void request('imprimir', { ids }).then(() => {
+        const sent = new Set(ids);
+        setListing(current => current ? { ...current, records: current.records.map(row => sent.has(row.id) ? { ...row, print_requested: true } : row) } : null);
+      }).catch(() => setMessage('Se abrió la impresión, pero no se pudo guardar la marca lila. Vuelve a consultar las fichas.'));
+    };
+    window.addEventListener('beforeprint', markSentToPrint, { once: true });
     window.addEventListener('afterprint', finish, { once: true });
     const frame = window.requestAnimationFrame(() => {
       try { window.print(); } catch {
@@ -44,6 +55,7 @@ export default function ExportMatriculas() {
     });
     return () => {
       window.cancelAnimationFrame(frame);
+      window.removeEventListener('beforeprint', markSentToPrint);
       window.removeEventListener('afterprint', finish);
     };
   }, [printRecords]);
@@ -61,7 +73,7 @@ export default function ExportMatriculas() {
     setMessage('');
   }
 
-  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar', body: object) {
+  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir', body: object) {
     const response = await fetch(`/api/matriculas/${action}/`, {
       method: action === 'eliminar' ? 'DELETE' : 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -297,12 +309,12 @@ export default function ExportMatriculas() {
           {listing.records.length ? (
             <ul className="enrollment-admin-list">
               {listing.records.map(row => (
-                <li key={row.id}>
+                <li key={row.id} className={row.print_requested ? 'enrollment-row-printed' : undefined}>
                   <label className="enrollment-select-record">
                     <input type="checkbox" checked={selectedIds.includes(row.id)} disabled={!canManage || !!busy}
                       aria-label={`Seleccionar ficha de ${enrollmentName(row)}`}
                       onChange={event => selectRecord(row.id, event.target.checked)} />
-                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span></span>
+                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span>{row.print_requested && <small className="enrollment-print-label">Enviada a impresión</small>}</span>
                   </label>
                   <div className="enrollment-row-actions">
                     <button type="button" disabled={!!busy} aria-label={`Ver ficha de ${enrollmentName(row)}`} onClick={() => loadRecord(row.id)}>Ver ficha</button>
