@@ -14,7 +14,7 @@ export default function ExportMatriculas() {
   const [token, setToken] = useState('');
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'select' | 'print' | 'word' | 'edit' | null>(null);
+  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'select' | 'print' | 'word' | 'edit' | 'consent' | null>(null);
   const [listing, setListing] = useState<{ records: EnrollmentSummary[]; hasMore: boolean; offset: number } | null>(null);
   const [editing, setEditing] = useState<{record:EnrollmentRecord;version:string}|null>(null);
   const [record, setRecord] = useState<EnrollmentRecord | null>(null);
@@ -73,7 +73,7 @@ export default function ExportMatriculas() {
     setMessage('');
   }
 
-  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir', body: object) {
+  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir' | 'consentimiento', body: object) {
     const response = await fetch(`/api/matriculas/${action}/`, {
       method: action === 'eliminar' ? 'DELETE' : 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -198,6 +198,25 @@ export default function ExportMatriculas() {
     setAllMatchingSelected(false);
   }
 
+  async function markConsentSigned() {
+    if (!canManage || busy || !token || !selectedIds.length) return;
+    setBusy('consent');
+    setMessage('');
+    try {
+      await request('consentimiento', { ids: selectedIds });
+      const ids = new Set(selectedIds);
+      setListing(current => current && {
+        ...current,
+        records: current.records.map(row => ids.has(row.id) ? { ...row, consent_signed: true } : row),
+      });
+      setMessage('Consentimiento registrado en ' + ids.size + (ids.size === 1 ? ' ficha.' : ' fichas.'));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'No se pudo registrar el consentimiento.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function printSelected() {
     if (!canManage || busy || !token || !selectedIds.length) return;
     setBusy('print');
@@ -302,7 +321,10 @@ export default function ExportMatriculas() {
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={() => download('docx')}>
                 {busy === 'word' ? 'Preparando Word…' : 'Descargar editable formato ficha'}
               </button>
-              <small>Las tres acciones usan las fichas marcadas. «Seleccionar todos» incluye todas las páginas de esta búsqueda.</small>
+              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={markConsentSigned}>
+                {busy === 'consent' ? 'Guardando…' : 'Consentimiento firmado'}
+              </button>
+              <small>Las acciones usan las fichas marcadas. «Seleccionar todos» incluye todas las páginas de esta búsqueda.</small>
               <small>CSV con todos los campos con datos. El editable se descarga en Word (.docx), con formato de ficha.</small>
             </div>
           )}
@@ -318,6 +340,14 @@ export default function ExportMatriculas() {
                   </label>
                   <div className="enrollment-row-actions">
                     <button type="button" disabled={!!busy} aria-label={`Ver ficha de ${enrollmentName(row)}`} onClick={() => loadRecord(row.id)}>Ver ficha</button>
+                    {row.consent_signed && (
+                      <svg role="img" aria-label="Consentimiento firmado" width="22" height="22" viewBox="0 0 22 22"
+                        fill="none" stroke="#166534" strokeWidth="1.8">
+                        <title>Consentimiento firmado</title>
+                        <rect x="1" y="1" width="20" height="20" rx="3" fill="#dcfce7" />
+                        <path d="m5.5 11 3.5 3.5 7.5-7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
                     <button className="enrollment-edit" type="button" disabled={!canManage || !!busy} aria-label={`Editar ficha de ${enrollmentName(row)}`} onClick={() => editRecord(row.id)}>Editar ficha</button>
                     <button className="enrollment-delete" type="button" disabled={!canManage || !!busy}
                       aria-label={`Enviar a papelera la ficha de ${enrollmentName(row)}`} title="Enviar ficha a la papelera"

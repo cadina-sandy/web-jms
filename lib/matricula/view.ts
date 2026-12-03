@@ -2,7 +2,7 @@ import { fields, householdOptions, type Answers, type Field } from './fields';
 import { labels } from './labels';
 
 export const pageSize = 25;
-export type EnrollmentSummary = Pick<Answers, 'fechaMatricula' | 'curso' | 'nombres' | 'apellidoPaterno' | 'apellidoMaterno'> & { id: string; numero_ficha?: string | number; print_requested?: boolean };
+export type EnrollmentSummary = Pick<Answers, 'fechaMatricula' | 'curso' | 'nombres' | 'apellidoPaterno' | 'apellidoMaterno'> & { id: string; numero_ficha?: string | number; print_requested?: boolean; consent_signed?: boolean };
 export type EnrollmentRecord = Answers & { id: string; numero_ficha?: string | number };
 
 const sectionStarts = [

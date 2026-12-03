@@ -64,7 +64,8 @@ export async function POST(request: Request) {
     }
     const name = `regexp_replace(concat_ws(' ', nullif(trim(nombres), ''), nullif(trim("apellidoPaterno"), ''), nullif(trim("apellidoMaterno"), '')), '[[:space:]]+', ' ', 'g')`;
     const rows = await sql.query(
-      `SELECT ${summaryColumns.map(quote).join(', ')}, EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS print_history WHERE print_history.action = 'enviar_impresion' AND enrollment.id = ANY(print_history.record_ids)) AS print_requested FROM ${table} AS enrollment
+      `SELECT ${summaryColumns.map(quote).join(', ')}, EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS print_history WHERE print_history.action = 'enviar_impresion' AND enrollment.id = ANY(print_history.record_ids)) AS print_requested,
+         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed FROM ${table} AS enrollment
        WHERE deleted_at IS NULL AND ($1::text[] IS NULL OR curso = ANY($1::text[]))
          AND ($5::text = '' OR "estudianteNuevo" = $5)
          AND strpos(translate(lower(${name}), 'áéíóúüñ', 'aeiouun'), translate(lower($2), 'áéíóúüñ', 'aeiouun')) > 0
