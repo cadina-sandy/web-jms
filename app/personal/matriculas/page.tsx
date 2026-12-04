@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import { enrollmentCourses } from '@/lib/matricula/fields';
 import { enrollmentDate, enrollmentNumber, enrollmentName, enrollmentSections, pageSize, type EnrollmentRecord, type EnrollmentSummary } from '@/lib/matricula/view';
 
+const pagesPerGroup = 15;
 const creatorFont = Caveat({ subsets: ['latin'], weight: '400', display: 'swap' });
 
 export default function ExportMatriculas() {
@@ -22,6 +23,10 @@ export default function ExportMatriculas() {
   const [printRecords, setPrintRecords] = useState<EnrollmentRecord[]>([]);
   const [role, setRole] = useState<'admin' | 'viewer' | 'super' | null>(null);
   const canManage = role === 'admin' || role === 'super';
+  const currentPage = Math.floor((listing?.offset ?? 0) / pageSize) + 1;
+  const totalPages = Math.ceil((listing?.total ?? 0) / pageSize);
+  const firstPageInGroup = Math.floor((currentPage - 1) / pagesPerGroup) * pagesPerGroup + 1;
+  const pagesInGroup = Math.max(0, Math.min(pagesPerGroup, totalPages - firstPageInGroup + 1));
   const recordHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -334,19 +339,21 @@ export default function ExportMatriculas() {
               ))}
             </ul>
           ) : <p role="status">No hay fichas para esta búsqueda.</p>}
-          {listing.total > 0 && (
-            <nav className="enrollment-admin-actions" aria-label="Páginas de fichas">
-              <button type="button" disabled={listing.offset === 0 || !!busy} onClick={() => loadList(listing.offset - pageSize)}>Anterior</button>
-              <span>Página {Math.floor(listing.offset / pageSize) + 1} de {Math.ceil(listing.total / pageSize)}</span>
-              {Array.from({ length: Math.ceil(listing.total / pageSize) }, (_, index) => {
-                const offset = index * pageSize;
-                const current = offset === listing.offset;
-                return (
-                  <button key={offset} type="button" aria-label={`Página ${index + 1}`} aria-current={current ? 'page' : undefined}
-                    disabled={current || !!busy} onClick={() => loadList(offset)}>{index + 1}</button>
-                );
-              })}
-              <button type="button" disabled={!listing.hasMore || !!busy} onClick={() => loadList(listing.offset + pageSize)}>Siguiente</button>
+          {totalPages > 0 && (
+            <nav aria-label="Páginas de fichas">
+              <div className="enrollment-admin-actions">
+                <button type="button" disabled={currentPage === 1 || !!busy} onClick={() => loadList(listing.offset - pageSize)}>Anterior</button>
+                {Array.from({ length: pagesInGroup }, (_, index) => {
+                  const page = firstPageInGroup + index;
+                  const current = page === currentPage;
+                  return (
+                    <button key={page} type="button" aria-label={`Página ${page}`} aria-current={current ? 'page' : undefined}
+                      disabled={current || !!busy} onClick={() => loadList((page - 1) * pageSize)}>{page}</button>
+                  );
+                })}
+                <button type="button" disabled={!listing.hasMore || !!busy} onClick={() => loadList(listing.offset + pageSize)}>Siguiente</button>
+              </div>
+              <p>Página {currentPage} de {totalPages}</p>
             </nav>
           )}
         </section>
