@@ -14,12 +14,11 @@ export default function ExportMatriculas() {
   const [token, setToken] = useState('');
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'select' | 'print' | 'word' | 'edit' | 'consent' | null>(null);
-  const [listing, setListing] = useState<{ records: EnrollmentSummary[]; hasMore: boolean; offset: number } | null>(null);
+  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'print' | 'word' | 'edit' | 'consent' | null>(null);
+  const [listing, setListing] = useState<{ records: EnrollmentSummary[]; hasMore: boolean; total: number; offset: number } | null>(null);
   const [editing, setEditing] = useState<{record:EnrollmentRecord;version:string}|null>(null);
   const [record, setRecord] = useState<EnrollmentRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [allMatchingSelected, setAllMatchingSelected] = useState(false);
   const [printRecords, setPrintRecords] = useState<EnrollmentRecord[]>([]);
   const [role, setRole] = useState<'admin' | 'viewer' | 'super' | null>(null);
   const canManage = role === 'admin' || role === 'super';
@@ -64,7 +63,6 @@ export default function ExportMatriculas() {
     if (resetSelection) {
       setRole(null);
       setSelectedIds([]);
-      setAllMatchingSelected(false);
       setPrintRecords([]);
     }
     setEditing(null);
@@ -94,7 +92,7 @@ export default function ExportMatriculas() {
     clearResults(false);
     try {
       const response = await request('consultar', { course: course || null, studentType, search, offset });
-      const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
+      const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean; total: number };
       setRole(response.headers.get('X-Matricula-Role') === 'super' ? 'super' : response.headers.get('X-Matricula-Role') === 'admin' ? 'admin' : 'viewer');
       setListing({ ...result, offset });
     } catch (error) {
@@ -143,7 +141,6 @@ export default function ExportMatriculas() {
     try {
       await request('eliminar', { id: row.id });
       setSelectedIds(current => current.filter(id => id !== row.id));
-      setAllMatchingSelected(false);
       // Update immediately even if refreshing the current page fails.
       setListing(current => current ? { ...current, records: current.records.filter(item => item.id !== row.id) } : null);
       setRecord(null);
@@ -151,7 +148,7 @@ export default function ExportMatriculas() {
       const offset = listing.records.length === 1 && listing.offset > 0 ? listing.offset - pageSize : listing.offset;
       try {
         const response = await request('consultar', { course: course || null, studentType, search, offset });
-        const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
+        const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean; total: number };
         setListing({ ...result, offset });
       } catch {
         setMessage(`Ficha de ${name} enviada a la papelera. Pulsa «Ver fichas» para actualizar el listado.`);
@@ -163,39 +160,15 @@ export default function ExportMatriculas() {
     }
   }
 
-  async function selectAll(checked: boolean) {
-    if (!canManage || busy || !token) return;
-    if (!checked) {
-      setSelectedIds([]);
-      setAllMatchingSelected(false);
-      return;
-    }
-    setBusy('select');
-    setMessage('');
-    try {
-      const ids = new Set<string>();
-      let offset = 0;
-      let hasMore = true;
-      while (hasMore) {
-        const response = await request('consultar', { course: course || null, studentType, search, offset });
-        const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean };
-        result.records.forEach(row => ids.add(row.id));
-        hasMore = result.hasMore;
-        offset += pageSize;
-      }
-      setSelectedIds([...ids]);
-      setAllMatchingSelected(true);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'No se pudieron seleccionar las fichas.');
-    } finally {
-      setBusy(null);
-    }
+  function selectAllOnPage(checked: boolean) {
+    if (!canManage || busy || !listing) return;
+    const pageIds = new Set(listing.records.map(row => row.id));
+    setSelectedIds(current => checked ? [...pageIds] : current.filter(id => !pageIds.has(id)));
   }
 
   function selectRecord(id: string, checked: boolean) {
     if (!canManage || busy) return;
     setSelectedIds(current => checked ? [...current, id] : current.filter(value => value !== id));
-    setAllMatchingSelected(false);
   }
 
   async function markConsentSigned() {
@@ -307,9 +280,9 @@ export default function ExportMatriculas() {
           {listing.records.length > 0 && (
             <div className="enrollment-selection">
               <label>
-                <input type="checkbox" checked={allMatchingSelected} disabled={!canManage || !!busy}
-                  onChange={event => { void selectAll(event.target.checked); }} />
-                Seleccionar todos
+                <input type="checkbox" checked={listing.records.every(row => selectedIds.includes(row.id))} disabled={!canManage || !!busy}
+                  onChange={event => selectAllOnPage(event.target.checked)} />
+                Seleccionar todos de esta página
               </label>
               <span>{selectedIds.length} {selectedIds.length === 1 ? 'ficha seleccionada' : 'fichas seleccionadas'}</span>
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={printSelected}>
@@ -324,7 +297,7 @@ export default function ExportMatriculas() {
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={markConsentSigned}>
                 {busy === 'consent' ? 'Guardando…' : 'Consentimiento firmado'}
               </button>
-              <small>Las acciones usan las fichas marcadas. «Seleccionar todos» incluye todas las páginas de esta búsqueda.</small>
+              <small>Las acciones usan las fichas marcadas.</small>
               <small>CSV con todos los campos con datos. El editable se descarga en Word (.docx), con formato de ficha.</small>
             </div>
           )}
@@ -361,11 +334,20 @@ export default function ExportMatriculas() {
               ))}
             </ul>
           ) : <p role="status">No hay fichas para esta búsqueda.</p>}
-          {(listing.offset > 0 || listing.hasMore) && (
-            <div className="enrollment-admin-actions">
+          {listing.total > 0 && (
+            <nav className="enrollment-admin-actions" aria-label="Páginas de fichas">
               <button type="button" disabled={listing.offset === 0 || !!busy} onClick={() => loadList(listing.offset - pageSize)}>Anterior</button>
+              <span>Página {Math.floor(listing.offset / pageSize) + 1} de {Math.ceil(listing.total / pageSize)}</span>
+              {Array.from({ length: Math.ceil(listing.total / pageSize) }, (_, index) => {
+                const offset = index * pageSize;
+                const current = offset === listing.offset;
+                return (
+                  <button key={offset} type="button" aria-label={`Página ${index + 1}`} aria-current={current ? 'page' : undefined}
+                    disabled={current || !!busy} onClick={() => loadList(offset)}>{index + 1}</button>
+                );
+              })}
               <button type="button" disabled={!listing.hasMore || !!busy} onClick={() => loadList(listing.offset + pageSize)}>Siguiente</button>
-            </div>
+            </nav>
           )}
         </section>
       )}

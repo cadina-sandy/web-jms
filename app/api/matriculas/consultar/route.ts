@@ -65,19 +65,19 @@ export async function POST(request: Request) {
     const name = `regexp_replace(concat_ws(' ', nullif(trim(nombres), ''), nullif(trim("apellidoPaterno"), ''), nullif(trim("apellidoMaterno"), '')), '[[:space:]]+', ' ', 'g')`;
     const rows = await sql.query(
       `SELECT ${summaryColumns.map(quote).join(', ')}, EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS print_history WHERE print_history.action = 'enviar_impresion' AND enrollment.id = ANY(print_history.record_ids)) AS print_requested,
-         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed FROM ${table} AS enrollment
+         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed, count(*) OVER () AS total_matches FROM ${table} AS enrollment
        WHERE deleted_at IS NULL AND ($1::text[] IS NULL OR curso = ANY($1::text[]))
          AND ($5::text = '' OR "estudianteNuevo" = $5)
          AND strpos(translate(lower(${name}), 'áéíóúüñ', 'aeiouun'), translate(lower($2), 'áéíóúüñ', 'aeiouun')) > 0
-       ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
+       ORDER BY numero_ficha ASC, id LIMIT $3 OFFSET $4`,
       [typeof course === 'string' ? enrollmentCourseVariants(course) : null, search.trim().replace(/\s+/g, ' '), pageSize + 1, offset, studentType],
     );
     await recordHistory('listar', role!, rows.slice(0, pageSize).map(row => String(row.id)), { count: Math.min(rows.length, pageSize), course: course ?? null, studentType });
-    return Response.json({ records: rows.slice(0, pageSize).map(row => ({ ...row, curso: enrollmentLevel(row.curso) })), hasMore: rows.length > pageSize }, { headers });
+    return Response.json({ records: rows.slice(0, pageSize).map(({ total_matches: _total, ...row }) => ({ ...row, curso: enrollmentLevel(row.curso) })), hasMore: rows.length > pageSize, total: Number(rows[0]?.total_matches ?? 0) }, { headers });
   } catch (error) {
     if (typeof error === 'object' && error && 'code' in error && error.code === '42P01') {
       if (id !== undefined || ids !== undefined) return Response.json({ error: 'No se encontró esa ficha.' }, { status: 404, headers });
-      return Response.json({ records: [], hasMore: false }, { headers });
+      return Response.json({ records: [], hasMore: false, total: 0 }, { headers });
     }
     return Response.json({ error: 'No se pudieron consultar las matrículas. Intenta nuevamente.' }, { status: 503, headers });
   }
