@@ -341,19 +341,21 @@ export default function ExportMatriculas() {
           ) : <p role="status">No hay fichas para esta búsqueda.</p>}
           {totalPages > 0 && (
             <nav aria-label="Páginas de fichas">
-              <div className="enrollment-admin-actions">
-                <button type="button" disabled={currentPage === 1 || !!busy} onClick={() => loadList(listing.offset - pageSize)}>Anterior</button>
-                {Array.from({ length: pagesInGroup }, (_, index) => {
-                  const page = firstPageInGroup + index;
-                  const current = page === currentPage;
-                  return (
-                    <button key={page} type="button" aria-label={`Página ${page}`} aria-current={current ? 'page' : undefined}
-                      disabled={current || !!busy} onClick={() => loadList((page - 1) * pageSize)}>{page}</button>
-                  );
-                })}
-                <button type="button" disabled={!listing.hasMore || !!busy} onClick={() => loadList(listing.offset + pageSize)}>Siguiente</button>
+              <div className="enrollment-admin-actions" style={{ display: 'grid', gridTemplateColumns: '5.75rem minmax(0, 1fr) 5.75rem', alignItems: 'start' }}>
+                <button type="button" style={{ justifySelf: 'start' }} disabled={currentPage === 1 || !!busy} onClick={() => loadList(listing.offset - pageSize)}>Anterior</button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+                  {Array.from({ length: pagesInGroup }, (_, index) => {
+                    const page = firstPageInGroup + index;
+                    const current = page === currentPage;
+                    return (
+                      <button key={page} type="button" aria-label={`Página ${page}`} aria-current={current ? 'page' : undefined}
+                        disabled={current || !!busy} onClick={() => loadList((page - 1) * pageSize)}>{page}</button>
+                    );
+                  })}
+                </div>
+                <button type="button" style={{ justifySelf: 'end' }} disabled={!listing.hasMore || !!busy} onClick={() => loadList(listing.offset + pageSize)}>Siguiente</button>
               </div>
-              <p>Página {currentPage} de {totalPages}</p>
+              <p style={{ textAlign: 'center' }}>Página {currentPage} de {totalPages}</p>
             </nav>
           )}
         </section>
