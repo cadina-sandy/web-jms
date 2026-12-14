@@ -6,7 +6,7 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 // Fiesta de la Chilenidad conserva una sola categoría en los filtros.
 // Organización de origen: A (1° a 8° y Pre-kínder), B (1° a 8° y Kínder),
 // Equipo y Stand. Todas sus fotos usan la categoría «Fiesta de la Chilenidad».
-const categories = ['Todas', 'Premios de asistencia', 'Halloween', 'Encuentro teatral', 'English festival 2026', 'Teatro con el 5°', 'Cuecazo', 'visita a bomberos', 'Día del Autismo', 'Día del Libro', 'Día Saludable', 'Día del Síndrome de Down', 'Fiesta de la Chilenidad', 'Campeonato de Ajedrez 2026', 'Festival de Música', 'Campeonato Tenis de Mesa 2026', 'Campeonato de Voleibol 2026'];
+const categories = ['Todas', 'Aniversario 69 - 2026', 'Premios de asistencia', 'Halloween', 'Encuentro teatral', 'English festival 2026', 'Teatro con el 5°', 'Cuecazo', 'visita a bomberos', 'Día del Autismo', 'Día del Libro', 'Día Saludable', 'Día del Síndrome de Down', 'Fiesta de la Chilenidad', 'Campeonato de Ajedrez 2026', 'Festival de Música', 'Campeonato Tenis de Mesa 2026', 'Campeonato de Voleibol 2026'];
 const photos: { src: string; category: string; alt: string; video?: string }[] = [
 {"src": "/gallery/premios-asistencia/20261008_095620.jpg", "category": "Premios de asistencia", "alt": "Premios de asistencia — fotografía 1"},
 {"src": "/gallery/premios-asistencia/20261008_095644-poster.jpg", "video": "/gallery/premios-asistencia/20261008_095644.mp4", "category": "Premios de asistencia", "alt": "Premios de asistencia — video de la premiación"},
