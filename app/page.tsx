@@ -1,14 +1,11 @@
+import { schoolMonths } from './school-calendar';
 import HeroCarousel from './HeroCarousel';
 import SiteHeader from './SiteHeader';
 
 const publicPath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
 // Noticias y fechas mostradas en la página de inicio.
-const news = [
-  { day: '18', month: 'MAR', monthId: 'marzo', tag: 'COMUNIDAD', title: 'Inicio de talleres extracurriculares 2026' },
-  { day: '24', month: 'MAR', monthId: 'marzo', tag: 'ACADÉMICO', title: 'Primera reunión de apoderados del año' },
-  { day: '05', month: 'ABR', monthId: 'abril', tag: 'DEPORTE', title: 'Encuentro deportivo interescolar' },
-];
+const news = schoolMonths.flatMap(month => month.activities.map(activity => ({ day: activity.day, month: month.short, monthId: month.id, tag: activity.category, title: activity.title })));
 
 // Mini galería ubicada junto a la sección "Sigamos conectados".
 // Estas fotografías son muestras distintas de las portadas usadas en "Nuestra galería".
@@ -52,7 +49,7 @@ export default function Home() {
     <section className="results section" id="resultados"><div className="shell"><div className="results-heading"><div><p className="section-kicker light">RESULTADOS ACADÉMICOS</p><h2>El esfuerzo de todos<br/><em>se transforma en logros.</em></h2></div><p>Avanzamos con metas claras y acompañamiento permanente para que cada estudiante alcance su máximo potencial.</p></div><div className="stats"><div><strong>272</strong><span>pts.</span><p>SIMCE Lectura<br/><small>Enseñanza básica · 2025</small></p></div><div><strong>252</strong><span>pts.</span><p>SIMCE Matemática<br/><small>Enseñanza básica · 2025</small></p></div><div><strong>422</strong><span></span><p>Matrícula total<br/><small>Estudiantes</small></p></div><div><strong>23</strong><span></span><p>Promedio por curso<br/><small>Estudiantes</small></p></div></div><p className="data-note">* SIMCE 2025 redondeado al punto más cercano. Datos públicos de MINEDUC para el establecimiento RBD 9122.</p></div></section>
 
     {/* Noticias: cada fecha y “Ver todas” abren el calendario completo. */}
-    <section className="news section" id="noticias"><div className="shell"><div className="section-title-row"><div><p className="section-kicker">ACTUALIDAD</p><h2>Noticias y <em>próximas fechas</em></h2></div><a className="text-link" href={`${publicPath}/calendario/`} target="_blank" rel="noreferrer">VER TODAS <span>↗</span></a></div><div className="news-list">{news.map(item=><a href={`${publicPath}/calendario/#${item.monthId}`} target="_blank" rel="noreferrer" key={item.title} aria-label={`Ver ${item.title} en el calendario`}><article><time><strong>{item.day}</strong><span>{item.month}</span></time><div><small>{item.tag}</small><h3>{item.title}</h3></div><span className="news-arrow">↗</span></article></a>)}</div></div></section>
+    <section className="news section" id="noticias"><div className="shell"><div className="section-title-row"><div><p className="section-kicker">ACTUALIDAD</p><h2>Noticias y <em>próximas fechas 2027</em></h2></div><a className="text-link" href={`${publicPath}/calendario/`} target="_blank" rel="noreferrer">VER TODAS <span>↗</span></a></div><div className="news-list">{news.map(item=><a href={`${publicPath}/calendario/#${item.monthId}`} target="_blank" rel="noreferrer" key={item.title} aria-label={`Ver ${item.title} en el calendario`}><article><time><strong>{item.day}</strong><span>{item.month}</span></time><div><small>{item.tag}</small><h3>{item.title}</h3></div><span className="news-arrow">↗</span></article></a>)}</div></div></section>
 
     <section className="gallery-section section" id="galeria"><div className="shell"><div className="gallery-heading"><div><p className="section-kicker">NUESTRA GALERÍA</p><h2>Momentos que construyen<br/><em>nuestra historia.</em></h2></div><p>Una selección de nuestras actividades. Abre la galería completa para conocer todos los registros.</p></div><div className="gallery-grid">{galleryAlbums.map((album,index)=><figure key={album.subtitle} className={`gallery-item gallery-item-${index+1}`}><a className="gallery-open" href={`${publicPath}/galeria/`} target="_blank" rel="noreferrer" aria-label={`Abrir galería completa desde ${album.subtitle}`}><img src={album.cover} alt={`Portada de ${album.subtitle}`}/><figcaption><small>{album.title}</small><strong>{album.subtitle}</strong><span>VER GALERÍA ↗</span></figcaption></a></figure>)}</div></div></section>
 
