@@ -5,7 +5,7 @@ import SiteHeader from './SiteHeader';
 const publicPath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
 // Noticias y fechas mostradas en la página de inicio.
-const news = schoolMonths.flatMap(month => month.activities.map(activity => ({ day: activity.day, month: month.short, monthId: month.id, tag: activity.category, title: activity.title })));
+const news = schoolMonths.filter(month => month.id === 'marzo').flatMap(month => month.activities.map(activity => ({ day: activity.day, month: month.short, monthId: month.id, tag: activity.category, title: activity.title })));
 
 // Mini galería ubicada junto a la sección "Sigamos conectados".
 // Estas fotografías son muestras distintas de las portadas usadas en "Nuestra galería".
