@@ -76,6 +76,16 @@ export default function ExportMatriculas() {
     setMessage('');
   }
 
+  function changeCourse(nextCourse: string) {
+    if (busy || nextCourse === course) return;
+    const keepSelection = !selectedIds.length || window.confirm(
+      `Tienes ${selectedIds.length} ficha(s) seleccionada(s). ¿Quieres conservarlas y seguir seleccionando en otro curso?\n\nAceptar: conservar la selección.\nCancelar: quitar la selección y cambiar de curso.`,
+    );
+    setCourse(nextCourse);
+    clearResults(false);
+    if (!keepSelection) setSelectedIds([]);
+  }
+
   async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir' | 'consentimiento', body: object) {
     const response = await fetch(`/api/matriculas/${action}/`, {
       method: action === 'eliminar' ? 'DELETE' : 'POST',
@@ -168,12 +178,12 @@ export default function ExportMatriculas() {
   function selectAllOnPage(checked: boolean) {
     if (!canManage || busy || !listing) return;
     const pageIds = new Set(listing.records.map(row => row.id));
-    setSelectedIds(current => checked ? [...pageIds] : current.filter(id => !pageIds.has(id)));
+    setSelectedIds(current => checked ? [...new Set([...current, ...pageIds])] : current.filter(id => !pageIds.has(id)));
   }
 
   function selectRecord(id: string, checked: boolean) {
     if (!canManage || busy) return;
-    setSelectedIds(current => checked ? [...current, id] : current.filter(value => value !== id));
+    setSelectedIds(current => checked ? [...new Set([...current, id])] : current.filter(value => value !== id));
   }
 
   async function markConsentSigned() {
@@ -202,7 +212,7 @@ export default function ExportMatriculas() {
     try {
       const records: EnrollmentRecord[] = [];
       for (let offset = 0; offset < selectedIds.length; offset += pageSize) {
-        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize), course: course || null, studentType });
+        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize) });
         const result = await response.json() as { records: EnrollmentRecord[] };
         records.push(...result.records);
       }
@@ -220,7 +230,7 @@ export default function ExportMatriculas() {
     setBusy(format === 'docx' ? 'word' : 'csv');
     setMessage('');
     try {
-      const response = await request('exportar', { ids: selectedIds, course: course || null, studentType, format });
+      const response = await request('exportar', { ids: selectedIds, format });
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
@@ -252,7 +262,7 @@ export default function ExportMatriculas() {
           </label>
           <label>
             Curso
-            <select value={course} disabled={!!busy} onChange={event => { setCourse(event.target.value); clearResults(); }}>
+            <select value={course} disabled={!!busy} onChange={event => changeCourse(event.target.value)}>
               <option value="">Todos los cursos</option>
               {enrollmentCourses.map(option => <option key={option} value={option}>{option}</option>)}
             </select>
@@ -282,10 +292,10 @@ export default function ExportMatriculas() {
       {listing && !record && !editing && (
         <section className="enrollment-admin-results" aria-labelledby="saved-enrollments-title">
           <h2 id="saved-enrollments-title">Fichas guardadas</h2>
-          {listing.records.length > 0 && (
+          {(listing.records.length > 0 || selectedIds.length > 0) && (
             <div className="enrollment-selection">
               <label>
-                <input type="checkbox" checked={listing.records.every(row => selectedIds.includes(row.id))} disabled={!canManage || !!busy}
+                <input type="checkbox" checked={listing.records.length > 0 && listing.records.every(row => selectedIds.includes(row.id))} disabled={!canManage || !!busy}
                   onChange={event => selectAllOnPage(event.target.checked)} />
                 Seleccionar todos de esta página
               </label>
@@ -302,7 +312,8 @@ export default function ExportMatriculas() {
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={markConsentSigned}>
                 {busy === 'consent' ? 'Guardando…' : 'Consentimiento firmado'}
               </button>
-              <small>Las acciones usan las fichas marcadas.</small>
+              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={() => setSelectedIds([])}>Quitar selección</button>
+              <small>Las acciones usan todas las fichas marcadas, aunque sean de distintos cursos o páginas.</small>
               <small>CSV con todos los campos con datos. El editable se descarga en Word (.docx), con formato de ficha.</small>
             </div>
           )}

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 function setup(failPrint=false,failSave=false){
  const first={id:'11111111-1111-4111-8111-111111111111',nombres:'Ficha ficticia'},second={id:'22222222-2222-4222-8222-222222222222',nombres:'Otra ficha'};
- const state=[];Object.assign(state,{2:'clave-ficticia',5:'print',6:{records:[first,second],hasMore:false,offset:0},9:[first.id],11:[first],12:'admin'});
+ const state=[];Object.assign(state,{2:'clave-ficticia',5:'print',6:{records:[first,second],hasMore:false,offset:0},9:[first.id],10:[first],11:'admin'});
  const effects=[],listeners=new Map(),calls=[];let frame,index=0;
  const react={useState:initial=>{const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value;}];},useRef:()=>({current:null}),useEffect:callback=>effects.push(callback)};
  const jsx={jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})};
