@@ -49,14 +49,14 @@ export async function POST(request: Request) {
     const sql = getSql();
     const table = tableName(databaseSchema());
     if (typeof id === 'string') {
-      const [record] = await sql.query(`SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at FROM ${table} AS enrollment WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      const [record] = await sql.query(`SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at, withdrawn_by, withdrawn_documents FROM ${table} AS enrollment WHERE id = $1 AND deleted_at IS NULL`, [id]);
       if (!record) return Response.json({ error: 'No se encontró esa ficha.' }, { status: 404, headers });
       await recordHistory('ver', role!, [id]);
       return Response.json({ record: { ...record, curso: enrollmentLevel(record.curso) } }, { headers });
     }
     if (Array.isArray(ids)) {
       const records = await sql.query(
-        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND ($2::text = '' OR "estudianteNuevo" = $2) AND ($3::text[] IS NULL OR curso = ANY($3::text[])) AND (withdrawn_at IS NOT NULL) = $4::boolean ORDER BY array_position($1::uuid[], id)`,
+        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at, withdrawn_by, withdrawn_documents FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND ($2::text = '' OR "estudianteNuevo" = $2) AND ($3::text[] IS NULL OR curso = ANY($3::text[])) AND (withdrawn_at IS NOT NULL) = $4::boolean ORDER BY array_position($1::uuid[], id)`,
         [ids, studentType, typeof course === 'string' ? enrollmentCourseVariants(course) : null, status === 'withdrawn'],
       );
       if (records.length !== ids.length) return Response.json({ error: 'Una ficha seleccionada ya no está disponible o no corresponde a los filtros. Actualiza el listado.' }, { status: 409, headers });
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     const name = `regexp_replace(concat_ws(' ', nullif(trim(nombres), ''), nullif(trim("apellidoPaterno"), ''), nullif(trim("apellidoMaterno"), '')), '[[:space:]]+', ' ', 'g')`;
     const rows = await sql.query(
       `SELECT ${summaryColumns.map(quote).join(', ')}, EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS print_history WHERE print_history.action = 'enviar_impresion' AND enrollment.id = ANY(print_history.record_ids)) AS print_requested,
-         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed, withdrawn_at, count(*) OVER () AS total_matches FROM ${table} AS enrollment
+         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed, withdrawn_at, withdrawn_by, withdrawn_documents, count(*) OVER () AS total_matches FROM ${table} AS enrollment
        WHERE deleted_at IS NULL AND ($1::text[] IS NULL OR curso = ANY($1::text[]))
          AND ($5::text = '' OR "estudianteNuevo" = $5) AND (withdrawn_at IS NOT NULL) = $6::boolean
          AND strpos(translate(lower(${name}), 'áéíóúüñ', 'aeiouun'), translate(lower($2), 'áéíóúüñ', 'aeiouun')) > 0

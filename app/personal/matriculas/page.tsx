@@ -3,6 +3,7 @@
 import EnrollmentEditor from './EnrollmentEditor';
 import { Caveat } from 'next/font/google';
 import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react';
+import { withdrawalDocuments, withdrawalDate } from '@/lib/matricula/withdrawal';
 import { enrollmentCourses } from '@/lib/matricula/fields';
 import { enrollmentDate, enrollmentNumber, enrollmentName, enrollmentSections, pageSize, type EnrollmentRecord, type EnrollmentSummary } from '@/lib/matricula/view';
 
@@ -23,6 +24,7 @@ export default function ExportMatriculas() {
   const [printRecords, setPrintRecords] = useState<EnrollmentRecord[]>([]);
   const [role, setRole] = useState<'admin' | 'viewer' | 'super' | null>(null);
   const [status, setStatus] = useState<'active' | 'withdrawn'>('active');
+  const [withdrawForm, setWithdrawForm] = useState<{name: string; documents: string[]; ids: string[]} | null>(null);
   const canManage = role === 'admin' || role === 'super';
   const currentPage = Math.floor((listing?.offset ?? 0) / pageSize) + 1;
   const totalPages = Math.ceil((listing?.total ?? 0) / pageSize);
@@ -71,6 +73,7 @@ export default function ExportMatriculas() {
       setSelectedIds([]);
       setPrintRecords([]);
     }
+    setWithdrawForm(null);
     setEditing(null);
     setListing(null);
     setRecord(null);
@@ -178,12 +181,14 @@ export default function ExportMatriculas() {
 
   function selectAllOnPage(checked: boolean) {
     if (!canManage || busy || !listing) return;
+    setWithdrawForm(null);
     const pageIds = new Set(listing.records.map(row => row.id));
     setSelectedIds(current => checked ? [...new Set([...current, ...pageIds])] : current.filter(id => !pageIds.has(id)));
   }
 
   function selectRecord(id: string, checked: boolean) {
     if (!canManage || busy) return;
+    setWithdrawForm(null);
     setSelectedIds(current => checked ? [...new Set([...current, id])] : current.filter(value => value !== id));
   }
 
@@ -214,16 +219,25 @@ export default function ExportMatriculas() {
     void loadList(0, nextStatus);
   }
 
-  async function changeSelectedStatus() {
+  function startWithdrawal() {
+    if (!canManage || busy || !selectedIds.length) return;
+    if (status === 'withdrawn') { void changeSelectedStatus(); return; }
+    setWithdrawForm({ name: '', documents: [], ids: [...selectedIds] });
+  }
+
+  async function changeSelectedStatus(form?: {name: string; documents: string[]; ids: string[]}) {
     if (!canManage || busy || !token || !selectedIds.length) return;
     const nextStatus = status === 'active' ? 'withdrawn' : 'active';
-    const count = selectedIds.length;
+    const ids = form?.ids ?? selectedIds;
+    if (nextStatus === 'withdrawn' && (!form || form.name.trim().length < 2)) return;
+    const count = ids.length;
     const action = nextStatus === 'withdrawn' ? 'enviar al archivo de Retirados' : 'reincorporar a Matrículas activas';
     if (!window.confirm(`¿Deseas ${action} ${count} ficha(s)? No se borrará ningún dato.`)) return;
     setBusy('withdraw');
     setMessage('');
     try {
-      await request('retirados', { ids: selectedIds, status: nextStatus });
+      await request('retirados', { ids, status: nextStatus, ...(form ? { name: form.name.trim(), documents: form.documents } : {}) });
+      setWithdrawForm(null);
       setSelectedIds([]);
       setRecord(null);
       setListing(null);
@@ -356,13 +370,33 @@ export default function ExportMatriculas() {
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={markConsentSigned}>
                 {busy === 'consent' ? 'Guardando…' : 'Consentimiento firmado'}
               </button>
-              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={changeSelectedStatus}>
+              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={startWithdrawal}>
                 {busy === 'withdraw' ? 'Guardando…' : status === 'withdrawn' ? 'Reincorporar seleccionados' : 'Marcar como retirados'}
               </button>
-              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={() => setSelectedIds([])}>Quitar selección</button>
+              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={() => { setSelectedIds([]); setWithdrawForm(null); }}>Quitar selección</button>
               <small>Las acciones usan todas las fichas marcadas, aunque sean de distintos cursos o páginas.</small>
               <small>CSV con todos los campos con datos. El editable se descarga en Word (.docx), con formato de ficha.</small>
             </div>
+          )}
+          {withdrawForm && (
+            <form className="enrollment-admin-controls" onSubmit={event => { event.preventDefault(); void changeSelectedStatus(withdrawForm); }}>
+              <h3>Registrar retiro</h3>
+              <p>{withdrawForm.ids.length} ficha(s). El nombre y los documentos se registrarán en todas las fichas seleccionadas.</p>
+              <label>Nombre completo de quien realiza el retiro
+                <input required minLength={2} maxLength={150} value={withdrawForm.name} disabled={!!busy} onChange={event => setWithdrawForm({ ...withdrawForm, name: event.target.value })} />
+              </label>
+              <p>La fecha y hora del retiro se guardarán automáticamente (horario de Chile).</p>
+              <fieldset>
+                <legend>Documentos que se lleva (marca los que correspondan)</legend>
+                {withdrawalDocuments.map(document => <label key={document} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBlock: 8 }}>
+                  <input style={{ width: 'auto' }} type="checkbox" checked={withdrawForm.documents.includes(document)} disabled={!!busy}
+                    onChange={event => setWithdrawForm({ ...withdrawForm, documents: event.target.checked ? [...withdrawForm.documents, document] : withdrawForm.documents.filter(value => value !== document) })} />
+                  {document}
+                </label>)}
+                <small>{withdrawForm.documents.length === 0 ? 'Sin documentos seleccionados: se registrará que no retira documentos.' : ''}</small>
+              </fieldset>
+              <div className="enrollment-admin-actions"><button className="enrollment-admin-primary" type="submit" disabled={!!busy || withdrawForm.name.trim().length < 2}>Confirmar retiro</button><button type="button" disabled={!!busy} onClick={() => setWithdrawForm(null)}>Cancelar</button></div>
+            </form>
           )}
           {listing.records.length ? (
             <ul className="enrollment-admin-list">
@@ -372,7 +406,7 @@ export default function ExportMatriculas() {
                     <input type="checkbox" checked={selectedIds.includes(row.id)} disabled={!canManage || !!busy}
                       aria-label={`Seleccionar ficha de ${enrollmentName(row)}`}
                       onChange={event => selectRecord(row.id, event.target.checked)} />
-                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span>{row.withdrawn_at && <small>Retirado</small>}{row.print_requested && <small className="enrollment-print-label">Enviada a impresión</small>}</span>
+                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span>{row.withdrawn_at && <small>Retirado · {withdrawalDate(row.withdrawn_at)}{row.withdrawn_by && ` · ${row.withdrawn_by}`}</small>}{row.print_requested && <small className="enrollment-print-label">Enviada a impresión</small>}</span>
                   </label>
                   <div className="enrollment-row-actions">
                     <button type="button" disabled={!!busy} aria-label={`Ver ficha de ${enrollmentName(row)}`} onClick={() => loadRecord(row.id)}>Ver ficha</button>
@@ -442,7 +476,7 @@ function EnrollmentDetails({ record, headingRef, onBack }: { record: EnrollmentR
               <dl className="enrollment-record-meta">
                 <div><dt>Fecha de matrícula</dt><dd>{enrollmentDate(record.fechaMatricula ?? '')}</dd></div>
                 <div><dt>Curso 2027</dt><dd>{record.curso}</dd></div>
-                {record.withdrawn_at && <div><dt>Estado</dt><dd>Retirado</dd></div>}
+                {record.withdrawn_at && <><div><dt>Estado</dt><dd>Retirado</dd></div><div><dt>Fecha y hora de retiro</dt><dd>{withdrawalDate(record.withdrawn_at)}</dd></div><div><dt>Persona que realiza el retiro</dt><dd>{record.withdrawn_by || 'Sin registro'}</dd></div><div><dt>Documentos retirados</dt><dd>{record.withdrawn_documents?.join(' · ') || 'Sin documentos'}</dd></div></>}
                 <div><dt>N° de ficha</dt><dd>{enrollmentNumber(record)}</dd></div>
                 <div><dt>Comprobante</dt><dd>{record.id}</dd></div>
               </dl>

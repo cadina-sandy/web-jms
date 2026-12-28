@@ -2,8 +2,8 @@ import { fields, householdOptions, type Answers, type Field } from './fields';
 import { labels } from './labels';
 
 export const pageSize = 25;
-export type EnrollmentSummary = Pick<Answers, 'fechaMatricula' | 'curso' | 'nombres' | 'apellidoPaterno' | 'apellidoMaterno'> & { id: string; numero_ficha?: string | number; print_requested?: boolean; consent_signed?: boolean; withdrawn_at?: string | null };
-export type EnrollmentRecord = Answers & { id: string; numero_ficha?: string | number; withdrawn_at?: string | null };
+export type EnrollmentSummary = Pick<Answers, 'fechaMatricula' | 'curso' | 'nombres' | 'apellidoPaterno' | 'apellidoMaterno'> & { id: string; numero_ficha?: string | number; print_requested?: boolean; consent_signed?: boolean; withdrawn_at?: string | null; withdrawn_by?: string | null; withdrawn_documents?: string[] };
+export type EnrollmentRecord = Answers & { id: string; numero_ficha?: string | number; withdrawn_at?: string | null; withdrawn_by?: string | null; withdrawn_documents?: string[] };
 
 const sectionStarts = [
   ['nombres', 'Datos del estudiante'],

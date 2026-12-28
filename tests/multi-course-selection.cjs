@@ -14,7 +14,7 @@ function setup(confirm = true) {
   };
   const jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
   const deps = { react, 'react/jsx-runtime': jsx, 'next/font/google': { Caveat: () => ({ className: '' }) },
-    './EnrollmentEditor': { default: () => null }, '@/lib/matricula/fields': { enrollmentCourses: ['1º', '2º'] },
+    '@/lib/matricula/withdrawal': { withdrawalDocuments: ['Copia de notas'], withdrawalDate: v=>v }, './EnrollmentEditor': { default: () => null }, '@/lib/matricula/fields': { enrollmentCourses: ['1º', '2º'] },
     '@/lib/matricula/view': { pageSize: 25, enrollmentName: r => r.nombres, enrollmentNumber: () => 1, enrollmentDate: v => v } };
   const module = { exports: {} };
   const output = ts.transpileModule(fs.readFileSync('app/personal/matriculas/page.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } });
@@ -54,13 +54,19 @@ async function main() {
   assert.deepEqual(h.calls[1].body, { ids: [a.id, b.id], format: 'csv' });
   const archive = setup();
   archive.state[9] = [a.id, b.id];
-  await archive.button(archive.render(), 'Marcar como retirados').props.onClick();
-  assert.deepEqual(archive.calls[0].body, { ids: [a.id, b.id], status: 'withdrawn' });
+  archive.button(archive.render(), 'Marcar como retirados').props.onClick();
+  assert.equal(archive.calls.length, 0, 'requires withdrawal form first');
+  archive.state[13] = { ids: [a.id,b.id], name: 'Persona de prueba', documents: ['Copia de notas'] };
+  const form = archive.nodes(archive.render(), n => n.type === 'form')[1];
+  form.props.onSubmit({preventDefault() {}});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(archive.calls[0].body, { ids: [a.id, b.id], status: 'withdrawn', name: 'Persona de prueba', documents: ['Copia de notas'] });
   assert.equal(archive.state[9].length, 0);
   archive.state[6] = { records: [b], total: 1, offset: 0 };
   archive.state[12] = 'withdrawn';
   archive.state[9] = [b.id];
-  await archive.button(archive.render(), 'Reincorporar seleccionados').props.onClick();
+  archive.button(archive.render(), 'Reincorporar seleccionados').props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(archive.calls[2].body, { ids: [b.id], status: 'active' });
   await archive.button(archive.render(), 'Descargar CSV de todos los retirados').props.onClick();
   assert.deepEqual(archive.calls[4].body, { format: 'csv', status: 'withdrawn' });
