@@ -15,13 +15,14 @@ export default function ExportMatriculas() {
   const [token, setToken] = useState('');
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'print' | 'word' | 'edit' | 'consent' | null>(null);
+  const [busy, setBusy] = useState<'list' | 'record' | 'csv' | 'delete' | 'print' | 'word' | 'edit' | 'consent' | 'withdraw' | null>(null);
   const [listing, setListing] = useState<{ records: EnrollmentSummary[]; hasMore: boolean; total: number; offset: number } | null>(null);
   const [editing, setEditing] = useState<{record:EnrollmentRecord;version:string}|null>(null);
   const [record, setRecord] = useState<EnrollmentRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [printRecords, setPrintRecords] = useState<EnrollmentRecord[]>([]);
   const [role, setRole] = useState<'admin' | 'viewer' | 'super' | null>(null);
+  const [status, setStatus] = useState<'active' | 'withdrawn'>('active');
   const canManage = role === 'admin' || role === 'super';
   const currentPage = Math.floor((listing?.offset ?? 0) / pageSize) + 1;
   const totalPages = Math.ceil((listing?.total ?? 0) / pageSize);
@@ -86,7 +87,7 @@ export default function ExportMatriculas() {
     if (!keepSelection) setSelectedIds([]);
   }
 
-  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir' | 'consentimiento', body: object) {
+  async function request(action: 'consultar' | 'exportar' | 'eliminar' | 'editar' | 'imprimir' | 'consentimiento' | 'retirados', body: object) {
     const response = await fetch(`/api/matriculas/${action}/`, {
       method: action === 'eliminar' ? 'DELETE' : 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -101,12 +102,12 @@ export default function ExportMatriculas() {
     return response;
   }
 
-  async function loadList(offset = 0) {
+  async function loadList(offset = 0, nextStatus = status) {
     if (busy || !token) return;
     setBusy('list');
     clearResults(false);
     try {
-      const response = await request('consultar', { course: course || null, studentType, search, offset });
+      const response = await request('consultar', { course: course || null, studentType, search, offset, status: nextStatus });
       const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean; total: number };
       setRole(response.headers.get('X-Matricula-Role') === 'super' ? 'super' : response.headers.get('X-Matricula-Role') === 'admin' ? 'admin' : 'viewer');
       setListing({ ...result, offset });
@@ -162,7 +163,7 @@ export default function ExportMatriculas() {
       setMessage(`Ficha de ${name} enviada a la papelera.`);
       const offset = listing.records.length === 1 && listing.offset > 0 ? listing.offset - pageSize : listing.offset;
       try {
-        const response = await request('consultar', { course: course || null, studentType, search, offset });
+        const response = await request('consultar', { course: course || null, studentType, search, offset, status });
         const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean; total: number };
         setListing({ ...result, offset });
       } catch {
@@ -205,6 +206,42 @@ export default function ExportMatriculas() {
     }
   }
 
+  function changeStatus(nextStatus: 'active' | 'withdrawn') {
+    if (busy || status === nextStatus || !token) return;
+    if (selectedIds.length && !window.confirm('Al cambiar de archivo se quitará la selección actual. ¿Continuar?')) return;
+    setSelectedIds([]);
+    setStatus(nextStatus);
+    void loadList(0, nextStatus);
+  }
+
+  async function changeSelectedStatus() {
+    if (!canManage || busy || !token || !selectedIds.length) return;
+    const nextStatus = status === 'active' ? 'withdrawn' : 'active';
+    const count = selectedIds.length;
+    const action = nextStatus === 'withdrawn' ? 'enviar al archivo de Retirados' : 'reincorporar a Matrículas activas';
+    if (!window.confirm(`¿Deseas ${action} ${count} ficha(s)? No se borrará ningún dato.`)) return;
+    setBusy('withdraw');
+    setMessage('');
+    try {
+      await request('retirados', { ids: selectedIds, status: nextStatus });
+      setSelectedIds([]);
+      setRecord(null);
+      setListing(null);
+      try {
+        const response = await request('consultar', { course: course || null, studentType, search, offset: 0, status });
+        const result = await response.json() as { records: EnrollmentSummary[]; hasMore: boolean; total: number };
+        setListing({ ...result, offset: 0 });
+        setMessage(nextStatus === 'withdrawn' ? `${count} ficha(s) enviada(s) a Retirados.` : `${count} ficha(s) reincorporada(s).`);
+      } catch {
+        setMessage('El cambio se guardó. Pulsa «Ver fichas» para actualizar el listado.');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'No se pudo cambiar el estado.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function printSelected() {
     if (!canManage || busy || !token || !selectedIds.length) return;
     setBusy('print');
@@ -212,7 +249,7 @@ export default function ExportMatriculas() {
     try {
       const records: EnrollmentRecord[] = [];
       for (let offset = 0; offset < selectedIds.length; offset += pageSize) {
-        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize) });
+        const response = await request('consultar', { ids: selectedIds.slice(offset, offset + pageSize), ...(status === 'withdrawn' ? { status } : {}) });
         const result = await response.json() as { records: EnrollmentRecord[] };
         records.push(...result.records);
       }
@@ -225,12 +262,12 @@ export default function ExportMatriculas() {
     }
   }
 
-  async function download(format: 'csv' | 'docx') {
-    if (!canManage || busy || !token || !selectedIds.length) return;
+  async function download(format: 'csv' | 'docx', wholeArchive = false) {
+    if (!canManage || busy || !token || (!wholeArchive && !selectedIds.length)) return;
     setBusy(format === 'docx' ? 'word' : 'csv');
     setMessage('');
     try {
-      const response = await request('exportar', { ids: selectedIds, format });
+      const response = await request('exportar', { ...(wholeArchive ? {} : { ids: selectedIds }), format, ...(status === 'withdrawn' ? { status } : {}) });
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
@@ -258,7 +295,7 @@ export default function ExportMatriculas() {
         <div className="enrollment-admin-filters">
           <label>
             Clave de acceso
-            <input type="password" autoComplete="off" required disabled={!!busy} value={token} onChange={event => { setToken(event.target.value); clearResults(); }} />
+            <input type="password" autoComplete="off" required disabled={!!busy} value={token} onChange={event => { setToken(event.target.value); setStatus('active'); clearResults(); }} />
           </label>
           <label>
             Curso
@@ -282,16 +319,23 @@ export default function ExportMatriculas() {
         </div>
         <div className="enrollment-admin-actions">
           <button className="enrollment-admin-primary" type="submit" disabled={!token || !!busy}>{busy === 'list' ? 'Buscando…' : 'Ver fichas'}</button>
-          {token && <button type="button" disabled={!!busy} onClick={() => { setToken(''); setSearch(''); clearResults(); }}>Cerrar consulta</button>}
+          {token && <button type="button" disabled={!!busy} onClick={() => { setToken(''); setSearch(''); setStatus('active'); clearResults(); }}>Cerrar consulta</button>}
         </div>
         {message && <p role="status">{message}</p>}
       </form>
 
       {role === 'viewer' && <p role="status">Acceso de solo lectura. Puedes buscar y ver fichas; la selección, impresión, descarga y eliminación están desactivadas.</p>}
 
+      {role && !record && !editing && (
+        <nav className="enrollment-admin-actions" aria-label="Archivo de matrículas">
+          <button type="button" className={status === 'active' ? 'enrollment-admin-primary' : undefined} aria-pressed={status === 'active'} disabled={!!busy} onClick={() => changeStatus('active')}>Matrículas activas</button>
+          <button type="button" className={status === 'withdrawn' ? 'enrollment-admin-primary' : undefined} aria-pressed={status === 'withdrawn'} disabled={!!busy} onClick={() => changeStatus('withdrawn')}>Retirados</button>
+        </nav>
+      )}
       {listing && !record && !editing && (
         <section className="enrollment-admin-results" aria-labelledby="saved-enrollments-title">
-          <h2 id="saved-enrollments-title">Fichas guardadas</h2>
+          <h2 id="saved-enrollments-title">{status === 'withdrawn' ? `Retirados (${listing.total})` : 'Fichas guardadas'}</h2>
+          {status === 'withdrawn' && canManage && <div className="enrollment-admin-actions"><button type="button" disabled={!!busy} onClick={() => download('csv', true)}>Descargar CSV de todos los retirados</button></div>}
           {(listing.records.length > 0 || selectedIds.length > 0) && (
             <div className="enrollment-selection">
               <label>
@@ -312,6 +356,9 @@ export default function ExportMatriculas() {
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={markConsentSigned}>
                 {busy === 'consent' ? 'Guardando…' : 'Consentimiento firmado'}
               </button>
+              <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={changeSelectedStatus}>
+                {busy === 'withdraw' ? 'Guardando…' : status === 'withdrawn' ? 'Reincorporar seleccionados' : 'Marcar como retirados'}
+              </button>
               <button type="button" disabled={!canManage || !selectedIds.length || !!busy} onClick={() => setSelectedIds([])}>Quitar selección</button>
               <small>Las acciones usan todas las fichas marcadas, aunque sean de distintos cursos o páginas.</small>
               <small>CSV con todos los campos con datos. El editable se descarga en Word (.docx), con formato de ficha.</small>
@@ -325,7 +372,7 @@ export default function ExportMatriculas() {
                     <input type="checkbox" checked={selectedIds.includes(row.id)} disabled={!canManage || !!busy}
                       aria-label={`Seleccionar ficha de ${enrollmentName(row)}`}
                       onChange={event => selectRecord(row.id, event.target.checked)} />
-                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span>{row.print_requested && <small className="enrollment-print-label">Enviada a impresión</small>}</span>
+                    <span><strong>N° {enrollmentNumber(row)} · {enrollmentName(row)}</strong><span>{row.curso}{row.fechaMatricula && ` · ${enrollmentDate(row.fechaMatricula)}`}</span>{row.withdrawn_at && <small>Retirado</small>}{row.print_requested && <small className="enrollment-print-label">Enviada a impresión</small>}</span>
                   </label>
                   <div className="enrollment-row-actions">
                     <button type="button" disabled={!!busy} aria-label={`Ver ficha de ${enrollmentName(row)}`} onClick={() => loadRecord(row.id)}>Ver ficha</button>
@@ -395,6 +442,7 @@ function EnrollmentDetails({ record, headingRef, onBack }: { record: EnrollmentR
               <dl className="enrollment-record-meta">
                 <div><dt>Fecha de matrícula</dt><dd>{enrollmentDate(record.fechaMatricula ?? '')}</dd></div>
                 <div><dt>Curso 2027</dt><dd>{record.curso}</dd></div>
+                {record.withdrawn_at && <div><dt>Estado</dt><dd>Retirado</dd></div>}
                 <div><dt>N° de ficha</dt><dd>{enrollmentNumber(record)}</dd></div>
                 <div><dt>Comprobante</dt><dd>{record.id}</dd></div>
               </dl>

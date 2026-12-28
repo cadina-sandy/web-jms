@@ -94,6 +94,35 @@ async function main(){
  assert.equal((await filtered({studentType:'si'})).records.length,0);
  assert.deepEqual((await filtered({studentType:'no'})).records.map(row=>row.id),[id]);
  assert.equal((await filtered({})).records.length,2);
+ // Withdrawal is independent of consent, print history and the trash; invalid batches are atomic.
+ const withdraw=load('app/api/matriculas/retirados/route.ts',deps).POST;
+ assert.equal((await withdraw(req({ids:[id],status:'withdrawn'},'lector-ficticio'))).status,403);
+ assert.equal((await withdraw(req({ids:[id,id],status:'withdrawn'}))).status,400);
+ assert.equal((await withdraw(req({ids:[id,id2],status:'invalid'}))).status,400);
+ assert.equal((await withdraw(req({ids:[id,'99999999-9999-4999-8999-999999999999'],status:'withdrawn'}))).status,409);
+ assert.equal((await filtered({})).records.length,2);
+ const consent=load('app/api/matriculas/consentimiento/route.ts',deps).POST;
+ assert.equal((await consent(req({ids:[id]}))).status,200);
+ await pg.exec(`ALTER TABLE ${ht} ADD CONSTRAINT test_fail_withdraw CHECK (action <> 'retirar_matricula') NOT VALID`);
+ assert.equal((await withdraw(req({ids:[id],status:'withdrawn'}))).status,503);
+ assert.equal((await filtered({})).records.length,2);
+ await pg.exec(`ALTER TABLE ${ht} DROP CONSTRAINT test_fail_withdraw`);
+ assert.equal((await withdraw(req({ids:[id],status:'withdrawn'}))).status,200);
+ assert.deepEqual((await filtered({})).records.map(row=>row.id),[id2]);
+ const archived=(await filtered({status:'withdrawn'})).records;
+ assert.equal(archived.length,1);assert.equal(archived[0].id,id);assert.equal(archived[0].print_requested,true);assert.equal(archived[0].consent_signed,true);assert.equal(String(archived[0].numero_ficha),'2');assert.ok(archived[0].withdrawn_at);
+ assert.equal((await consult(req({ids:[id]}))).status,409);
+ assert.equal((await consult(req({ids:[id],status:'withdrawn'}))).status,200);
+ const archiveCsv=await exp(req({status:'withdrawn',columns:['id','nombres']}));
+ assert.match(archiveCsv.headers.get('content-disposition'),/retirados\.csv/);
+ const archiveText=await archiveCsv.text();assert.ok(archiveText.includes(id));assert.ok(!archiveText.includes(id2));
+ const activeText=await (await exp(req({columns:['id','nombres']}))).text();assert.ok(!activeText.includes(id));assert.ok(activeText.includes(id2));
+ assert.equal((await withdraw(req({ids:[id,id2],status:'withdrawn'}))).status,409);
+ assert.equal((await filtered({})).records.length,1);
+ assert.equal((await withdraw(req({ids:[id],status:'active'}))).status,200);
+ assert.equal((await filtered({status:'withdrawn'})).records.length,0);
+ assert.equal((await filtered({})).records.length,2);
+ assert.equal((await pg.query(`SELECT count(*)::int AS n FROM ${ht} WHERE action IN ('retirar_matricula','reincorporar_matricula')`)).rows[0].n,2);
  // Existing registration metadata is preserved; reauthentication and a declared editor are mandatory.
  assert.equal((await edit.POST(req({id},'lector-ficticio'))).status,403);
  assert.equal((await edit.PATCH(req({id},'lector-ficticio'))).status,403);

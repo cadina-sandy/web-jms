@@ -52,6 +52,18 @@ async function main() {
   h.state[5] = null;
   await h.button(h.render(), 'Descargar CSV').props.onClick();
   assert.deepEqual(h.calls[1].body, { ids: [a.id, b.id], format: 'csv' });
+  const archive = setup();
+  archive.state[9] = [a.id, b.id];
+  await archive.button(archive.render(), 'Marcar como retirados').props.onClick();
+  assert.deepEqual(archive.calls[0].body, { ids: [a.id, b.id], status: 'withdrawn' });
+  assert.equal(archive.state[9].length, 0);
+  archive.state[6] = { records: [b], total: 1, offset: 0 };
+  archive.state[12] = 'withdrawn';
+  archive.state[9] = [b.id];
+  await archive.button(archive.render(), 'Reincorporar seleccionados').props.onClick();
+  assert.deepEqual(archive.calls[2].body, { ids: [b.id], status: 'active' });
+  await archive.button(archive.render(), 'Descargar CSV de todos los retirados').props.onClick();
+  assert.deepEqual(archive.calls[4].body, { format: 'csv', status: 'withdrawn' });
   const discard = setup(false);
   discard.course(discard.render()).props.onChange({ target: { value: '2º' } });
   assert.equal(discard.state[9].length, 0); assert.equal(discard.state[0], '2º');

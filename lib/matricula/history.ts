@@ -16,7 +16,7 @@ export async function ensureHistoryStorage() {
         sql.query('SELECT pg_advisory_xact_lock(hashtext($1))', [target]),
         sql.query(`CREATE SCHEMA IF NOT EXISTS ${quote(target)}`),
         sql.query(schema(target)),
-        sql.query(`ALTER TABLE ${tableName(target)} ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS deleted_by text`),
+        sql.query(`ALTER TABLE ${tableName(target)} ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS deleted_by text, ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz`),
         ...enrollmentNumberingSql(target).map(statement => sql.query(statement)),
         sql.query(historySchema(target)),
         sql.query(`CREATE INDEX IF NOT EXISTS matriculas_2027_history_date_idx ON ${historyTable(target)} (occurred_at DESC, event_id DESC)`),

@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const denied = authorizeStaff(request);
   if (denied) return denied;
   let body;
-  try { body = await request.json() as { columns?: unknown; course?: unknown; ids?: unknown; format?: unknown; studentType?: unknown }; } catch { return Response.json({ error: 'Solicitud inválida.' }, { status: 400 }); }
+  try { body = await request.json() as { columns?: unknown; course?: unknown; ids?: unknown; format?: unknown; studentType?: unknown; status?: unknown }; } catch { return Response.json({ error: 'Solicitud inválida.' }, { status: 400 }); }
   const ids = body?.ids;
   const format = body?.format ?? 'csv';
   if (!['csv', 'docx'].includes(format as string)) {
@@ -28,6 +28,8 @@ export async function POST(request: Request) {
   const columns: unknown = format === 'docx' || body?.columns === undefined ? allowed : body.columns;
   const course = body?.course;
   const studentType = body?.studentType ?? '';
+  const status = body?.status ?? 'active';
+  if (status !== 'active' && status !== 'withdrawn') return Response.json({ error: 'Estado inválido.' }, { status: 400 });
   if (typeof studentType !== 'string' || !['', 'si', 'no'].includes(studentType)) return Response.json({ error: 'Selecciona Todos, Nuevo o Antiguo.' }, { status: 400 });
   if (course != null && (typeof course !== 'string' || !enrollmentCourseVariants(course).length)) {
     return Response.json({ error: 'Selecciona un curso válido.' }, { status: 400 });
@@ -36,7 +38,7 @@ export async function POST(request: Request) {
   try {
     await ensureHistoryStorage();
     const parameters: unknown[] = [];
-    const filters: string[] = ['deleted_at IS NULL'];
+    const filters: string[] = ['deleted_at IS NULL', status === 'withdrawn' ? 'withdrawn_at IS NOT NULL' : 'withdrawn_at IS NULL'];
     if (course) {
       parameters.push(enrollmentCourseVariants(course as string));
       filters.push(`"curso" = ANY($${parameters.length}::text[])`);
@@ -64,7 +66,7 @@ export async function POST(request: Request) {
       await recordHistory('exportar_word', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null, studentType });
       return new Response(new Uint8Array(file), { headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'Content-Disposition': 'attachment; filename="fichas-matricula-2027.docx"',
+        'Content-Disposition': 'attachment; filename="fichas-matricula-2027' + (status === 'withdrawn' ? '-retirados' : '') + '.docx"',
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
       } });
     }
@@ -76,7 +78,7 @@ export async function POST(request: Request) {
       return Response.json({ error: 'No hay matrículas para la selección.' }, { status: 404 });
     }
     await recordHistory('exportar_csv', staffRole(request)!, rows.map(row => String(row.id)), { count: rows.length, course: course ?? null, studentType });
-    return new Response(csv(exportedColumns, rows.map(row => ({ ...row, curso: enrollmentLevel(row.curso) })), { ...labels, numero_ficha: 'N° de ficha' }), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="matriculas-2027${courseSuffix}.csv"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+    return new Response(csv(exportedColumns, rows.map(row => ({ ...row, curso: enrollmentLevel(row.curso) })), { ...labels, numero_ficha: 'N° de ficha' }), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="matriculas-2027${status === 'withdrawn' ? '-retirados' : ''}${courseSuffix}.csv"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   } catch { return Response.json({ error: 'No se pudo exportar. Verifica que exista una matrícula guardada.' }, { status: 503 }); }
 }
 

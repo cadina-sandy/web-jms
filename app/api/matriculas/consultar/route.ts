@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const role = staffRole(request);
   const headers = { ...privateHeaders, 'X-Matricula-Role': role! };
-  let body: { id?: unknown; ids?: unknown; course?: unknown; search?: unknown; offset?: unknown; studentType?: unknown };
+  let body: { id?: unknown; ids?: unknown; course?: unknown; search?: unknown; offset?: unknown; studentType?: unknown; status?: unknown };
   try {
     body = await request.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Solicitud inválida.' }, { status: 400, headers });
   }
 
-  const { id, ids, course, search = '', offset = 0, studentType = '' } = body;
+  const { id, ids, course, search = '', offset = 0, studentType = '', status = 'active' } = body;
+  if (status !== 'active' && status !== 'withdrawn') return Response.json({ error: 'Estado inválido.' }, { status: 400, headers });
   if (typeof studentType !== 'string' || !['', 'si', 'no'].includes(studentType)) return Response.json({ error: 'Selecciona Todos, Nuevo o Antiguo.' }, { status: 400, headers });
   if (ids !== undefined && role !== 'admin' && role !== 'super') {
     return Response.json({ error: 'Este acceso solo permite ver fichas individualmente.' }, { status: 403, headers });
@@ -48,15 +49,15 @@ export async function POST(request: Request) {
     const sql = getSql();
     const table = tableName(databaseSchema());
     if (typeof id === 'string') {
-      const [record] = await sql.query(`SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')} FROM ${table} AS enrollment WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      const [record] = await sql.query(`SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at FROM ${table} AS enrollment WHERE id = $1 AND deleted_at IS NULL`, [id]);
       if (!record) return Response.json({ error: 'No se encontró esa ficha.' }, { status: 404, headers });
       await recordHistory('ver', role!, [id]);
       return Response.json({ record: { ...record, curso: enrollmentLevel(record.curso) } }, { headers });
     }
     if (Array.isArray(ids)) {
       const records = await sql.query(
-        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')} FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND ($2::text = '' OR "estudianteNuevo" = $2) AND ($3::text[] IS NULL OR curso = ANY($3::text[])) ORDER BY array_position($1::uuid[], id)`,
-        [ids, studentType, typeof course === 'string' ? enrollmentCourseVariants(course) : null],
+        `SELECT ${['id', 'numero_ficha', ...fields].map(readEnrollmentColumn).join(', ')}, withdrawn_at FROM ${table} AS enrollment WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND ($2::text = '' OR "estudianteNuevo" = $2) AND ($3::text[] IS NULL OR curso = ANY($3::text[])) AND (withdrawn_at IS NOT NULL) = $4::boolean ORDER BY array_position($1::uuid[], id)`,
+        [ids, studentType, typeof course === 'string' ? enrollmentCourseVariants(course) : null, status === 'withdrawn'],
       );
       if (records.length !== ids.length) return Response.json({ error: 'Una ficha seleccionada ya no está disponible o no corresponde a los filtros. Actualiza el listado.' }, { status: 409, headers });
       await recordHistory('preparar_impresion', role!, records.map(row => String(row.id)), { count: records.length });
@@ -65,12 +66,12 @@ export async function POST(request: Request) {
     const name = `regexp_replace(concat_ws(' ', nullif(trim(nombres), ''), nullif(trim("apellidoPaterno"), ''), nullif(trim("apellidoMaterno"), '')), '[[:space:]]+', ' ', 'g')`;
     const rows = await sql.query(
       `SELECT ${summaryColumns.map(quote).join(', ')}, EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS print_history WHERE print_history.action = 'enviar_impresion' AND enrollment.id = ANY(print_history.record_ids)) AS print_requested,
-         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed, count(*) OVER () AS total_matches FROM ${table} AS enrollment
+         EXISTS (SELECT 1 FROM ${historyTable(databaseSchema())} AS consent_history WHERE consent_history.action = 'consentimiento_firmado' AND enrollment.id = ANY(consent_history.record_ids)) AS consent_signed, withdrawn_at, count(*) OVER () AS total_matches FROM ${table} AS enrollment
        WHERE deleted_at IS NULL AND ($1::text[] IS NULL OR curso = ANY($1::text[]))
-         AND ($5::text = '' OR "estudianteNuevo" = $5)
+         AND ($5::text = '' OR "estudianteNuevo" = $5) AND (withdrawn_at IS NOT NULL) = $6::boolean
          AND strpos(translate(lower(${name}), 'áéíóúüñ', 'aeiouun'), translate(lower($2), 'áéíóúüñ', 'aeiouun')) > 0
        ORDER BY numero_ficha ASC, id LIMIT $3 OFFSET $4`,
-      [typeof course === 'string' ? enrollmentCourseVariants(course) : null, search.trim().replace(/\s+/g, ' '), pageSize + 1, offset, studentType],
+      [typeof course === 'string' ? enrollmentCourseVariants(course) : null, search.trim().replace(/\s+/g, ' '), pageSize + 1, offset, studentType, status === 'withdrawn'],
     );
     await recordHistory('listar', role!, rows.slice(0, pageSize).map(row => String(row.id)), { count: Math.min(rows.length, pageSize), course: course ?? null, studentType });
     return Response.json({ records: rows.slice(0, pageSize).map(({ total_matches: _total, ...row }) => ({ ...row, curso: enrollmentLevel(row.curso) })), hasMore: rows.length > pageSize, total: Number(rows[0]?.total_matches ?? 0) }, { headers });
